@@ -63,6 +63,18 @@
     min-height: 40px;
   }
 
+  /* 手機端：頂欄 44px，3D 場景不讓位（抽屜改為覆疊） */
+  #container3d {
+    top: 44px;
+    right: 0 !important;
+  }
+
+  #param-drawer {
+    top: 44px;
+    width: min(320px, 88vw);
+    box-shadow: var(--shadow-lg);
+  }
+
   .mode-toggle .mode-btn {
     font-size: var(--font-xs);
     padding: 3px 8px;

@@ -1,8 +1,15 @@
 import { COURT } from '../config/constants.js';
-import { getState, getCurrentShot } from '../core/state.js';
+import { getState, getCurrentShot, getShots, getCurrentIndex } from '../core/state.js';
 import { m2px, px2m, render2D } from './renderer.js';
-import { sync3DPositions } from '../3d/entities.js';
+import { sync3DPositions, refresh3DShotView } from '../3d/entities.js';
 import { updateParamPanel } from '../ui/panels.js';
+import { renderSideProfile, sideZYToCanvas } from './sideprofile.js';
+import { computeMoveSpeed } from '../core/physics.js';
+import { getPlayers } from '../models/player.js';
+
+// 側視圖拖曳狀態（v0.5：命中紅點 → 吸附最近藍點）
+let sideDrag = null;          // { shot, prevShot, isHitPoint }
+const SIDE_SNAP_PX = 8;       // 紅點命中門檻（像素）
 
 // ========== 2D 手繪板互動（v0.5 3C-2：僅手繪模式）==========
 // 腳本模式的拖曳球員、點擊落點、端點拖曳、長按/右鍵重疊選單皆已移除，
@@ -141,6 +148,109 @@ function handlePointerUp() {
   isDragging = false;
 }
 
+// ===== v0.5 修復問題 4-3：側視圖擊球點微調（紅點拖曳吸附藍點） =====
+
+function getSideCanvasPos(e) {
+  const canvas = document.getElementById('sideArcCanvas');
+  if (!canvas) return null;
+  const rect = canvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x: (clientX - rect.left) * (canvas.width / rect.width),
+    y: (clientY - rect.top) * (canvas.height / rect.height)
+  };
+}
+
+function handleSidePointerDown(e) {
+  const state = getState();
+  if (state.appMode === 'free' || state.playing) return;
+
+  const shots = getShots();
+  const idx = getCurrentIndex();
+  const shot = shots[idx];
+  const prevShot = (idx >= 1) ? shots[idx - 1] : null;
+  if (!shot || !prevShot || prevShot.isSetup || prevShot.pendingTo) return;
+  if (!shot.hitPoint || shot.hitPoint.t === undefined) return;
+  if (!prevShot.interceptPoints || prevShot.interceptPoints.length === 0) return;
+
+  const mPx = getSideCanvasPos(e);
+  if (!mPx) return;
+
+  // v0.5：命中紅點（當前拍擊球點）
+  const hpPx = sideZYToCanvas(shot.hitPoint.z, shot.hitPoint.y);
+  if (!hpPx) return;
+  const d = Math.hypot(mPx.x - hpPx.x, mPx.y - hpPx.y);
+  if (d > SIDE_SNAP_PX) return;
+
+  sideDrag = { shot, prevShot, isHitPoint: true };
+  e.preventDefault();
+}
+
+function handleSidePointerMove(e) {
+  if (!sideDrag) return;
+  const { shot, prevShot } = sideDrag;
+
+  const mPx = getSideCanvasPos(e);
+  if (!mPx) return;
+
+  // v0.5：找最近的 reachable 藍點（prevShot.interceptPoints）
+  let best = null;
+  prevShot.interceptPoints.forEach((ip, i) => {
+    if (!ip.reachable) return;
+    const pPx = sideZYToCanvas(ip.pt.z, ip.pt.y);
+    if (!pPx) return;
+    const d = Math.hypot(mPx.x - pPx.x, mPx.y - pPx.y);
+    if (!best || d < best.d) best = { i, ip, d };
+  });
+  if (!best) return;
+
+  const ip = best.ip;
+
+  // ① 同步當前拍擊球點（不動 prevShot.interceptPoints）
+  shot.ballFrom = { x: ip.pt.x, y: ip.pt.y, z: ip.pt.z };
+  shot.selectedInterceptIndex = best.i;
+  shot.hitPoint = {
+    x: ip.pt.x, y: ip.pt.y, z: ip.pt.z,
+    t: ip.t, height: ip.height, level: ip.level,
+    moveSpeed: ip.moveSpeed, reachable: ip.reachable
+  };
+  shot.interception = { pt: { x: ip.pt.x, y: ip.pt.y, z: ip.pt.z }, t: ip.t, height: ip.height };
+  shot.hitLevel = ip.level;
+
+  // ② 重算 shot.moveSpeed（= dist(移動方起點, 攔截點) / 球到達時間）
+  const state = getState();
+  const players = getPlayers(state.mode);
+  const moverId = (players[shot.mover] || [])[0];
+  const moverStart = moverId
+    ? (prevShot.previewPositions?.[moverId] || shot.players?.[moverId] || prevShot.players?.[moverId])
+    : null;
+  if (moverStart && ip.time > 0) {
+    ip.moveSpeed = parseFloat(computeMoveSpeed(moverStart, ip.pt, ip.time).toFixed(2));
+  }
+  shot.moveSpeed = ip.moveSpeed;
+  if (moverId && shot.players[moverId]) shot.players[moverId].speed = ip.moveSpeed;
+  if (moverId && shot.previewPositions) {
+    shot.previewPositions[moverId] = { x: ip.pt.x, z: ip.pt.z };
+  }
+
+  // ③ 更新 hitPoint 的 moveSpeed 欄位（用重算後的值）
+  shot.hitPoint.moveSpeed = ip.moveSpeed;
+
+  renderSideProfile(shot);
+  e.preventDefault();
+}
+
+function handleSidePointerUp() {
+  if (!sideDrag) return;
+  const { shot } = sideDrag;
+  sideDrag = null;
+  sync3DPositions();
+  refresh3DShotView(shot);
+  updateParamPanel();
+  renderSideProfile(shot);
+}
+
 // ===== 事件綁定 =====
 export function initInteractions() {
   const canvas = document.getElementById('court2d');
@@ -176,4 +286,15 @@ export function initInteractions() {
   window.addEventListener('touchend', () => {
     handlePointerUp();
   });
+
+  // v0.5 修復問題 4-3：側視圖擊球點微調（mousedown 命中紅點 → 拖曳吸附藍點 → 放開同步 3D）
+  const sideCanvas = document.getElementById('sideArcCanvas');
+  if (sideCanvas) {
+    sideCanvas.addEventListener('mousedown', handleSidePointerDown);
+    sideCanvas.addEventListener('touchstart', handleSidePointerDown, { passive: false });
+    window.addEventListener('mousemove', handleSidePointerMove);
+    window.addEventListener('touchmove', handleSidePointerMove, { passive: false });
+    window.addEventListener('mouseup', handleSidePointerUp);
+    window.addEventListener('touchend', handleSidePointerUp);
+  }
 }

@@ -3,7 +3,7 @@
 import { getCamera, getControls } from './scene.js';
 
 // v0.5 3B：視角鎖定狀態
-let isViewLocked = false;
+let viewLocked = false;
 
 export function setCameraView(viewType) {
   const camera = getCamera();
@@ -20,7 +20,8 @@ export function setCameraView(viewType) {
 
   switch (viewType) {
     case 'top':
-      camera.position.set(0, 20, 0.01);
+      // v0.5 階段5：俯瞰距離調為 17（完整可見球場、球員與球清晰）
+      camera.position.set(0, 17, 0.01);
       controls.target.set(0, 0, 0);
       break;
     case 'side':
@@ -46,14 +47,35 @@ export function setCameraView(viewType) {
   controls.update();
 }
 
+// v0.5 階段5：查詢視角鎖定狀態（interactions.js 編輯入口檢查用）
+export function isViewLocked() {
+  return viewLocked;
+}
+
+// v0.5 修復問題 3：鎖定俯瞰視角（橫向，順時針 90 度，與側視圖對齊）
+function setLockedTopView() {
+  const camera = getCamera();
+  const controls = getControls();
+  if (!camera || !controls) return;
+  camera.position.set(0.01, 17, 0);   // 相機在正上方（y=17），水平偏移在 X 軸 → 俯瞰且球場長軸呈水平
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+
 // v0.5 3B：視角鎖定開關
 export function setViewLock(locked) {
-  isViewLocked = locked;
+  viewLocked = locked;
   const controls = getControls();
   if (controls) {
     if (locked) {
+      // v0.5 階段5：鎖定時清除阻尼慣性殘餘
+      // 暫關阻尼 → update() 套用並清零慣性 → 恢復原阻尼設定，確保視角立即停止
+      const wasDamping = controls.enableDamping;
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = wasDamping;
       controls.enabled = false;
-      setCameraView('top');   // 俯瞰
+      setLockedTopView();   // v0.5 修復問題 3：鎖定改用橫向俯瞰（原為 setCameraView('top')）
     } else {
       controls.enabled = true;
     }
@@ -62,7 +84,7 @@ export function setViewLock(locked) {
   const btn = document.getElementById('btn-view-lock');
   if (btn) {
     btn.classList.toggle('active', locked);
-    btn.textContent = locked ? '🔓 解除鎖定' : '🔒 鎖定俯瞰';
+    btn.textContent = locked ? '🔓 解除鎖定' : '🔒 鎖定視角';
   }
 }
 
@@ -73,7 +95,7 @@ function bindViewLockButton() {
   if (btn.dataset.bound === '1') return;
   btn.dataset.bound = '1';
   btn.addEventListener('click', () => {
-    setViewLock(!isViewLocked);
+    setViewLock(!viewLocked);
   });
 }
 
@@ -82,4 +104,3 @@ if (document.readyState === 'loading') {
 } else {
   bindViewLockButton();
 }
-

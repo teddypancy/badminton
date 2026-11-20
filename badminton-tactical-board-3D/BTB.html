@@ -15,10 +15,9 @@
     <button class="btn btn-outline" id="btn-console-play">🎮 播放控制台</button>
     <button class="btn btn-outline" id="btn-console-param">⚙️ 參數控制台</button>
     <button class="btn btn-outline" id="btn-drawer">✏️ 手繪板模式</button>
-    <button class="btn btn-outline" id="btn-sideprofile">📐 側視圖</button>
-    <button class="btn btn-outline" id="btn-diag">📖 說明與診斷</button>
   </div>
   <div class="topbar-right">
+    <span id="topbar-prompt"></span>
     <button class="btn btn-outline" id="btn-scripts">📁 腳本管理</button>
     <button class="btn btn-outline" id="btn-log">📋 載入中...</button>
     <span id="hud">📊 共 0 拍</span>
@@ -27,6 +26,75 @@
 
 <!-- ===== 3D 場景容器 ===== -->
 <div id="container3d"></div>
+
+<!-- ===== 參數控制台（右側固定抽屜） ===== -->
+<aside id="param-drawer">
+  <div id="param-drawer-resizer"></div>
+  <div class="drawer-title">
+    <span>⚙️ 參數控制台</span>
+    <span id="param-diag-inline"></span>
+  </div>
+  <div id="param-sideprofile">
+    <canvas id="sideArcCanvas"></canvas>
+  </div>
+  <div class="drawer-body" id="param-panel-body">
+
+    <!-- 1. 拍次管理 -->
+    <div class="panel-section" id="param-shot-mgmt">
+      <div class="section-head">
+        <h4>📊 拍次管理</h4>
+        <div class="shot-nav">
+          <button class="btn icon-btn" id="btn-shot-prev">◀</button>
+          <span class="shot-counter" id="shot-info-text">0 / 0</span>
+          <button class="btn icon-btn" id="btn-shot-next">▶</button>
+        </div>
+      </div>
+      <div class="shot-controls">
+        <button class="btn btn-success btn-sm" id="btn-add">＋ 新增</button>
+        <button class="btn btn-danger btn-sm" id="btn-del">✕ 刪除</button>
+        <button class="btn btn-primary btn-sm" id="btn-save">💾 保存</button>
+        <button class="btn btn-outline btn-sm" id="btn-view-lock">🔒 鎖定視角</button>
+      </div>
+    </div>
+
+    <!-- 2. 移動速度 -->
+    <div class="panel-section" id="param-move-speed">
+      <div id="move-speed-content"></div>
+    </div>
+
+    <!-- 3. 擊球姿態 -->
+    <div class="panel-section" id="param-stance">
+      <div id="stance-content"></div>
+    </div>
+
+    <!-- 4. 擊球高度 -->
+    <div class="panel-section" id="param-hit-level">
+      <div id="hit-level-content"></div>
+    </div>
+
+    <!-- 5. 球路類型 -->
+    <div class="panel-section" id="param-arc-type">
+      <h4>🎯 球路類型</h4>
+      <div id="arc-type-content"></div>
+    </div>
+
+    <!-- 6. 頂點參數（高度 + 位置合併） -->
+    <div class="panel-section" id="param-apex">
+      <h4>⛰️ 頂點參數</h4>
+      <div id="apex-height-content"></div>
+      <div id="apex-pos-content"></div>
+    </div>
+
+    <!-- 7. 回動速度 -->
+    <div class="panel-section" id="param-recover-speed">
+      <div id="recover-speed-content"></div>
+    </div>
+
+    <!-- 8. 五項數據（底部） -->
+    <div class="panel-section" id="param-stats-footer"></div>
+
+  </div>
+</aside>
 
 <!-- ===== 2D 戰術板抽屜 ===== -->
 <div id="drawer2d">
@@ -98,101 +166,6 @@
           <button class="btn view-btn active" data-view="45">45°</button>
         </div>
       </div>
-    </div>
-  </div>
-
-  <!-- ===== 參數控制台（浮動小窗） ===== -->
-  <div id="param-panel">
-    <div class="fw-header">
-      <span class="fw-title">⚙️ 參數控制台</span>
-      <button class="fw-close">✕</button>
-    </div>
-    <div class="fw-body" id="param-panel-body">
-
-      <!-- 1. 拍次管理 -->
-      <div class="panel-section" id="param-shot-mgmt">
-        <h4>📊 拍次管理</h4>
-        <div class="shot-controls">
-          <button class="btn icon-btn" id="btn-shot-prev">◀</button>
-          <span class="shot-counter" id="shot-info-text">0 / 0</span>
-          <button class="btn icon-btn" id="btn-shot-next">▶</button>
-          <button class="btn btn-success btn-sm" id="btn-add">＋ 新增</button>
-          <button class="btn btn-danger btn-sm" id="btn-del">✕ 刪除</button>
-          <button class="btn btn-primary btn-sm" id="btn-save">💾 保存</button>
-        </div>
-        <div class="param-row" style="margin-top:6px;">
-          <label>視角鎖定：</label>
-          <div class="param-btns">
-            <button class="btn btn-outline btn-sm" id="btn-view-lock">🔒 鎖定俯瞰</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 2. 移動速度 -->
-      <div class="panel-section" id="param-move-speed">
-        <h4>⚡ 移動速度</h4>
-        <div id="move-speed-content"></div>
-      </div>
-
-      <!-- 3. 擊球姿態 -->
-      <div class="panel-section" id="param-stance">
-        <h4>🏸 擊球姿態</h4>
-        <div id="stance-content"></div>
-      </div>
-
-      <!-- 4. 擊球高度 -->
-      <div class="panel-section" id="param-hit-level">
-        <h4>📏 擊球高度</h4>
-        <div id="hit-level-content"></div>
-      </div>
-
-      <!-- 5. 球路類型 -->
-      <div class="panel-section" id="param-arc-type">
-        <h4>🎯 球路類型</h4>
-        <div id="arc-type-content"></div>
-      </div>
-
-      <!-- 6. 頂點高度 -->
-      <div class="panel-section" id="param-apex-height">
-        <h4>⛰️ 頂點高度</h4>
-        <div id="apex-height-content"></div>
-      </div>
-
-      <!-- 7. 頂點位置 -->
-      <div class="panel-section" id="param-apex-pos">
-        <h4>📍 頂點位置</h4>
-        <div id="apex-pos-content"></div>
-      </div>
-
-      <!-- 8. 回動速度 -->
-      <div class="panel-section" id="param-recover-speed">
-        <h4>🔄 回動速度</h4>
-        <div id="recover-speed-content"></div>
-      </div>
-
-    </div>
-  </div>
-
-  <!-- ===== 側視圖（浮動小窗） ===== -->
-  <div id="sideprofile-panel">
-    <div class="fw-header">
-      <span class="fw-title">📐 側視圖</span>
-      <button class="fw-close">✕</button>
-    </div>
-    <div class="fw-body">
-      <canvas id="sideArcCanvas"></canvas>
-    </div>
-  </div>
-
-  <!-- ===== 說明與診斷（浮動小窗） ===== -->
-  <div id="diag-panel">
-    <div class="fw-header">
-      <span class="fw-title">📖 說明與診斷</span>
-      <button class="fw-close">✕</button>
-    </div>
-    <div class="fw-body" id="diag-panel-body">
-      <div id="diagnostic-content"><div class="loading-text">載入中...</div></div>
-      <div id="system-prompt-content"></div>
     </div>
   </div>
 

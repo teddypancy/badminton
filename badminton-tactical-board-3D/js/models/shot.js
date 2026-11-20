@@ -5,7 +5,8 @@ import {
   getFullDuration,
   getEffectiveEnd,
   generateInterceptPoints,
-  computeRecoverSpeed
+  computeRecoverSpeed,
+  detectNetCollision
 } from '../core/physics.js';
 import { clamp } from '../utils/helpers.js';
 
@@ -82,13 +83,16 @@ export function autoMatchShotProperties(shot, shots, mode, appMode) {
     }
   }
 
-  // 擊球姿態依來球方向默認判定（v0.5 新增）：
-  // 球在右（ballTo.x > ballFrom.x）＝正手；球在左＝反手
-  // striker=A 時，A 隊擊球，來球方向看 ballTo 相對 ballFrom 的 x 偏移
-  // striker=B 時反之
   if (!shot.forehandOverride) {
-    const ballMovingRight = shot.ballTo.x >= shot.ballFrom.x;
-    shot.forehand = ballMovingRight;
+    // v0.5 修復問題 6：球在球員右側＝正手，左側＝反手
+    // 取本拍擊球方（striker）的第一位球員 x 作為基準
+    const players = getPlayers(getState().mode);
+    const strikerIds = players[shot.striker] || [];
+    const strikerId = strikerIds[0];
+    const strikerX = (strikerId && shot.players && shot.players[strikerId])
+      ? shot.players[strikerId].x : 0;
+    // 球（擊球點）在球員右側 → 正手
+    shot.forehand = (shot.ballFrom.x >= strikerX);
   }
 
   // v0.5：不再依下一拍宣告 hitLevel 決定本拍 arcType 或 apex
@@ -434,6 +438,7 @@ export function newShot(index, shots, mode, appMode, prevShotData = null) {
     hitLevel: index === 1 ? 'low' : 'high',
     hitLevelOverride: false,
     arcType: initialArc,
+    arcTypeOverride: false,
     apexHeight: getDefaultApexForArc(initialArc, ballFrom.y, ballTo.y),
     apexPos: getDefaultApexPosForArc(initialArc),
     apexOverride: false,
@@ -540,4 +545,33 @@ export function initDemo(shots, mode, appMode) {
   shots.push(s0);
 
   return shots;
+}
+
+// ========== v0.5：拍次完成度判定 ==========
+
+/**
+ * v0.5：拍次完成度判定（供新增下一拍門檻與參數禁用）
+ * 回傳 { netted, landed, intercepted, canAddNext }
+ */
+export function getShotTerminalState(shot) {
+  if (!shot || shot.isSetup) {
+    return { netted: false, landed: false, intercepted: false, canAddNext: true };
+  }
+  if (shot.pendingTo || !shot.ballFrom || !shot.ballTo) {
+    return { netted: false, landed: false, intercepted: false, canAddNext: false };
+  }
+  const netInfo = detectNetCollision(shot);
+  if (netInfo.netted) {
+    return { netted: true, landed: false, intercepted: false, canAddNext: false };
+  }
+  const intercepted = !!(shot.hitPoint && shot.hitPoint.t > 0 && shot.interception && shot.interception.pt);
+  if (intercepted) {
+    return { netted: false, landed: false, intercepted: true, canAddNext: true };
+  }
+  // v0.5：第 1 拍（發球）不設移動方，天生無法攔截 → 豁免「落地即結束」
+  const idx = getShots().indexOf(shot);
+  if (idx === 1) {
+    return { netted: false, landed: true, intercepted: false, canAddNext: true };
+  }
+  return { netted: false, landed: true, intercepted: false, canAddNext: false };
 }

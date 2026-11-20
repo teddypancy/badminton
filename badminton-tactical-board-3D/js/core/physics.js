@@ -235,6 +235,11 @@ export function getFullDuration(shot) {
     const speedMps = speedKmh / 3.6;
     const factor = arcType === 'fast_press' ? 0.3 : 0.15;
     let duration = dist / (speedMps * factor);
+    // v0.5：下網時，時長算到觸網點
+    const netInfoPress = detectNetCollision(shot);
+    if (netInfoPress.netted) {
+      return Math.max(0.3, Math.min(2.0, duration * netInfoPress.t));
+    }
     return Math.max(0.3, Math.min(2.0, duration));
   }
 
@@ -248,6 +253,11 @@ export function getFullDuration(shot) {
   const tDown = Math.sqrt(2 * fallHeight / PHYSICS.gravity) * PHYSICS.resistanceDown;
 
   const duration = tUp + tDown;
+  // v0.5：下網時，時長算到觸網點
+  const netInfoArc = detectNetCollision(shot);
+  if (netInfoArc.netted) {
+    return Math.max(0.3, Math.min(6.0, duration * netInfoArc.t));
+  }
   return Math.max(0.3, Math.min(6.0, duration));
 }
 
@@ -276,8 +286,46 @@ export function getTotalRallyDuration(shots) {
   return Math.max(0.1, total);
 }
 
+/**
+ * v0.5：下網判定
+ * 掃描 t=0..1，找第一個 z 穿越 0 的點；若該點 y ≤ COURT.net_height → 下網
+ * 回傳 { netted: true, t, pt:{x,y,z} } 或 { netted: false }
+ */
+export function detectNetCollision(shot) {
+  if (!shot || shot.isSetup || shot.pendingTo) return { netted: false };
+  if (!shot.ballFrom || !shot.ballTo) return { netted: false };
+
+  const from = shot.ballFrom;
+  const to = shot.ballTo;
+  // 未跨越網面（同側）→ 不可能下網
+  if (from.z * to.z > 0) return { netted: false };
+
+  const STEP = 0.005;
+  let prevPt = getTrajectoryPoint(shot, 0);
+  for (let t = STEP; t <= 1.0 + 1e-9; t += STEP) {
+    const tc = Math.min(1.0, t);
+    const pt = getTrajectoryPoint(shot, tc);
+    if (prevPt.z * pt.z <= 0 && Math.abs(prevPt.z - pt.z) > 1e-6) {
+      const ratio = Math.abs(prevPt.z) / (Math.abs(prevPt.z) + Math.abs(pt.z));
+      const tNet = (tc - STEP) + ratio * STEP;
+      const netPt = getTrajectoryPoint(shot, tNet);
+      if (netPt.y <= COURT.net_height) {
+        // v0.5：下網 = 未被攔截，清除可能殘留的攔截記錄，避免 getShotDuration 二次縮短
+        shot.interception = null;
+        shot.hitPoint = null;
+        return { netted: true, t: tNet, pt: { x: netPt.x, y: netPt.y, z: netPt.z } };
+      }
+      return { netted: false };
+    }
+    prevPt = pt;
+  }
+  return { netted: false };
+}
+
 export function getEffectiveEnd(shot) {
   if (!shot) return null;
+  const netInfo = detectNetCollision(shot);
+  if (netInfo.netted) return netInfo.pt;
   if (shot.interception && shot.interception.pt) return shot.interception.pt;
   if (shot.hitPoint) return shot.hitPoint;
   return shot.ballTo;
@@ -304,57 +352,101 @@ export function computeRecoverSpeed(recovererStartPos, recoverCenterPos, prevSho
 }
 
 /**
- * v0.5 回合制：生成攔截點
- * 掃描球軌跡 t=0..1，返回所有符合以下條件的點：
- *   1. 在移動方半場（moverSide === 'A' → z >= 0.05；'B' → z <= -0.05）
- *   2. 高度 ≤ 3.0m（含 y=0.1 終點）
- *   3. 移動速度未超過 prevMoveSpeed × 3（封頂 5.4）
- * 每點含 { t, pt, height, level, moveSpeed, reachable }
+ * v0.5 第二步：落地判定（findInterception）
+ * 掃描球軌跡 t=0..1（步進 0.005），篩選：
+ *   1. 球在守方半場（由 startPos.z 推定：z >= 0 → A 半場 z >= 0.05；z < 0 → B 半場 z <= -0.05）
+ *   2. 球高度在 targetLevel 對應區間（high 2.0–3.0 / mid 1.4–2.0 / low 0.1–1.4）
+ *   3. 球員可到達：移動時間 = dist / speed ≤ 球到達時間 = t × 全程時間
+ * 回傳 3–5 個可達點（最早 + 最晚必含，中間依軌跡長度均勻取 1–3 個）；
+ * 無可達點 → 回傳空陣列（球落地、接不到）
  */
-export function generateInterceptPoints(shot, moverStartPos, moverSide, prevMoveSpeed) {
+const LEVEL_BANDS = {
+  high: { min: 2.0, max: 3.0, maxInclusive: true },
+  mid:  { min: 1.4, max: 2.0, maxInclusive: false },
+  low:  { min: 0.1, max: 1.4, maxInclusive: false }
+};
+
+export function findInterception(shot, startPos, speed, targetLevel = 'low') {
   if (!shot || shot.isSetup || shot.pendingTo) return [];
+  if (!startPos || !shot.ballFrom || !shot.ballTo) return [];
 
   const duration = getFullDuration(shot);
   if (duration <= 0) return [];
 
-  // 速度上限
-  const accelCap = prevMoveSpeed * SPEED_BASELINE.ACCEL_MULTIPLIER;
-  const speedCap = Math.min(accelCap, SPEED_BASELINE.GLOBAL_CAP);
+  const band = LEVEL_BANDS[targetLevel] || LEVEL_BANDS.low;
+  const safeSpeed = Math.max(0.01, speed);
+  const defenderIsA = startPos.z >= 0;
 
+  // 掃描並收集可達點
+  const reachable = [];
   const STEP = 0.005;
-  const points = [];
+  for (let t = 0; t <= 1.0 + 1e-9; t += STEP) {
+    const tc = Math.min(1.0, t);
+    const pt = getTrajectoryPoint(shot, tc);
 
-  for (let t = STEP; t <= 1.0; t += STEP) {
-    const pt = getTrajectoryPoint(shot, t);
+    // 規則 1：球在守方半場
+    const inDefenderArea = defenderIsA ? (pt.z >= 0.05) : (pt.z <= -0.05);
+    if (!inDefenderArea) continue;
 
-    // 規則 2：移動方半場
-    const inMoverArea = moverSide === 'A' ? (pt.z >= 0.05) : (pt.z <= -0.05);
-    if (!inMoverArea) continue;
+    // 規則 2：球高度在 targetLevel 對應區間
+    if (pt.y < band.min) continue;
+    if (band.maxInclusive ? (pt.y > band.max) : (pt.y >= band.max)) continue;
 
-    // 規則 3：高度 ≤ 3.0m；含 y=0.1 終點
-    if (pt.y > 3.0) continue;
-    if (pt.y < 0.05) continue;
+    const ballTime = tc * duration;
+    if (ballTime <= 0) continue;
+    const distance = Math.hypot(pt.x - startPos.x, pt.z - startPos.z);
+    const moveTime = distance / safeSpeed;
 
-    const flightTime = t * duration;
-    const moveSpeed = computeMoveSpeed(moverStartPos, pt, flightTime);
+    // 規則 3：移動時間 ≤ 球到達時間 → 可攔截
+    if (moveTime > ballTime + 1e-9) continue;
 
-    // 規則 6-7：超上限不生成；剛好 5.4 生成
-    if (moveSpeed > speedCap + 1e-6) continue;
-
-    const moveTime = Math.hypot(pt.x - moverStartPos.x, pt.z - moverStartPos.z) / Math.max(0.01, moveSpeed);
-    const reachable = moveTime < flightTime;
-
-    points.push({
-      t: t,
+    reachable.push({
+      t: tc,
+      time: ballTime,
       pt: { x: pt.x, y: pt.y, z: pt.z },
       height: pt.y,
       level: getHeightLevel(pt.y),
-      moveSpeed: parseFloat(moveSpeed.toFixed(2)),
-      reachable: reachable
+      distance: distance,
+      moveSpeed: parseFloat((distance / ballTime).toFixed(2)),
+      reachable: true
     });
   }
 
-  return points;
+  if (reachable.length === 0) return [];
+  // 可達點 ≤ 5：全數回傳（最早/最晚必在其中）
+  if (reachable.length <= 5) return reachable;
+
+  // 可達點 > 5：依軌跡長度均勻取 5 個（最早 + 最晚 + 中間 3 個）
+  const cum = [0];
+  for (let i = 1; i < reachable.length; i++) {
+    const a = reachable[i - 1].pt;
+    const b = reachable[i].pt;
+    cum.push(cum[i - 1] + Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
+  }
+  const totalLen = cum[cum.length - 1];
+  const picked = [];
+  for (let k = 0; k < 5; k++) {
+    const target = (totalLen * k) / 4;
+    let idx = cum.findIndex(c => c >= target - 1e-12);
+    if (idx < 0) idx = reachable.length - 1;
+    if (!picked.includes(reachable[idx])) picked.push(reachable[idx]);
+  }
+  return picked;
+}
+
+/**
+ * v0.5 第二步：生成攔截點（委派 findInterception）
+ * 速度沿用現有邏輯：prevMoveSpeed × ACCEL_MULTIPLIER，封頂 GLOBAL_CAP(5.4)
+ * 只回傳 targetLevel 對應高度的攔截點（3–5 個，全部可達）
+ */
+export function generateInterceptPoints(shot, moverStartPos, moverSide, prevMoveSpeed, targetLevel = 'low') {
+  if (!shot || shot.isSetup || shot.pendingTo) return [];
+  if (!moverStartPos) return [];
+
+  const accelCap = prevMoveSpeed * SPEED_BASELINE.ACCEL_MULTIPLIER;
+  const speedCap = Math.min(accelCap, SPEED_BASELINE.GLOBAL_CAP);
+
+  return findInterception(shot, moverStartPos, speedCap, targetLevel);
 }
 
 // ========== 診斷（v0.5 回合制優先，舊模型 fallback） ==========

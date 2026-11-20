@@ -3,6 +3,7 @@
 
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.module.js';
 import { getCamera, getRenderer, getControls } from './scene.js';
+import { isViewLocked } from './controls.js';
 import { getState, getCurrentShot, getShots, getCurrentIndex } from '../core/state.js';
 import { generateInterceptPoints } from '../core/physics.js';
 import { getPlayers } from '../models/player.js';
@@ -10,13 +11,16 @@ import {
   sync3DPositions,
   getPlayerMeshes,
   getShuttleMesh,
-  refresh3DShotView
+  getLandingShuttleMesh,
+  refresh3DShotView,
+  highlightInterceptRings,
+  setBallSelected
 } from './entities.js';
 import { render2D } from '../2d/renderer.js';
 import { renderSideProfile } from '../2d/sideprofile.js';
 import { updateParamPanel, updateSystemPrompt } from '../ui/panels.js';
 import { updateLog } from '../ui/logs.js';
-import { autoMatchShotProperties, recalculateRecoverSpeed } from '../models/shot.js';
+import { autoMatchShotProperties, recalculateRecoverSpeed, cascadeBallPositions } from '../models/shot.js';
 import { COURT, LIMITS, SPEED_BASELINE } from '../config/constants.js';
 
 let raycaster = null;
@@ -29,6 +33,7 @@ let downClientY = 0;
 let ballPickMode = false;         // 選中球後，下一擊地面改變終點
 let controlsWereEnabled = true;
 let serveHighlightId = null;      // 第 1 拍高亮的發球球員
+let dragMoved = false;            // 本次拖曳是否真的移動過（區分單純點擊）
 
 const SNAP_RADIUS = 0.2;
 const CLICK_THRESHOLD_PX = 6;
@@ -89,18 +94,22 @@ function pickPlayer() {
 }
 
 function pickShuttle() {
-  const shuttle = getShuttleMesh();
-  if (!shuttle) return false;
+  // v0.5 第一步：擊球點的球 + 當前拍落點的羽毛球物件，皆可選中
+  const targets = [getShuttleMesh(), getLandingShuttleMesh()]
+    .filter(m => m && m.visible);
+  if (targets.length === 0) return false;
   raycaster.setFromCamera(pointer, getCamera());
-  return raycaster.intersectObject(shuttle, true).length > 0;
+  return raycaster.intersectObjects(targets, true).length > 0;
 }
 
-function findNearestInterceptPoint(worldX, worldZ, interceptPoints) {
+function findNearestInterceptPoint(worldX, worldZ, interceptPoints, level) {
   if (!interceptPoints || interceptPoints.length === 0) return null;
   let nearest = null;
   let minDist = SNAP_RADIUS;
   interceptPoints.forEach((ip, idx) => {
     if (!ip.reachable) return;
+    // v0.5 第二步：只吸附所選 level 的攔截點
+    if (level && ip.level !== level) return;
     const d = Math.hypot(worldX - ip.pt.x, worldZ - ip.pt.z);
     if (d < minDist) {
       minDist = d;
@@ -210,14 +219,34 @@ function handlePointerDown(e) {
   const shot = getCurrentShot();
   if (!shot) return;
 
+  const { clientX, clientY } = updatePointer(e);
+
+  // v0.5 階段5：未鎖定視角 → 僅可旋轉檢視，所有編輯操作停用
+  if (!isViewLocked()) {
+    if (pickPlayer() || pickShuttle()) {
+      updateSystemPrompt('請先鎖定視角才能編輯', 'warn');
+    }
+    return;
+  }
+
   e.preventDefault();
   hide3DPopup();
-  const { clientX, clientY } = updatePointer(e);
   downClientX = clientX;
   downClientY = clientY;
 
-  const playerHit = pickPlayer();
+  let playerHit = pickPlayer();
   const shuttleHit = pickShuttle();
+
+  // v0.5 第一步修正（路徑一）：等待落點階段，回動方半透明球員不接管點擊，
+  // 讓點擊穿透到地面以設定球終點（ghost 站位常落在落點熱區，會吞掉地面點擊）
+  if (playerHit && playerHit.kind === 'preview' && getCurrentIndex() >= 2) {
+    const team = playerHit.id.startsWith('A') ? 'A' : 'B';
+    if (team === shot.mover && !shot.ballFrom) {
+      // 移動方尚未吸附：維持拖曳吸附
+    } else if (team === shot.recoverer && shot.ballFrom && !shot.endpointConfirmed) {
+      playerHit = null;
+    }
+  }
 
   if (playerHit && shuttleHit) {
     show3DPopup(clientX, clientY, [
@@ -253,22 +282,23 @@ function beginPlayerAction(playerHit) {
   }
 
   if (idx === 1) {
-    // 點選發球方（mover）球員 → 作為發球起點
+    // v0.5 階段5：點選發球方（mover）球員 → 選為發球員並可拖曳，球起點跟著他
     if (playerHit.id.startsWith(shot.mover)) {
+      if (playerHit.kind !== 'real') return;
+      const p = shot.players[playerHit.id];
+      if (!p) return;
       if (shot.pendingTo) {
-        const p = shot.players[playerHit.id];
-        if (p) {
-          shot.ballFrom = { x: p.x, y: LIMITS.serveHeight, z: p.z };
-          clearServeHighlight();
-          serveHighlightId = playerHit.id;
-          setServeHighlight(getPlayerMeshes()[playerHit.id], true);
-          render2D();
-          sync3DPositions();
-          updateSystemPrompt('發球起點已選定，請點選對方半場設定落點', 'info');
-        }
+        shot.ballFrom = { x: p.x, y: LIMITS.serveHeight, z: p.z };
+        clearServeHighlight();
+        serveHighlightId = playerHit.id;
+        setServeHighlight(getPlayerMeshes()[playerHit.id], true);
+        render2D();
+        sync3DPositions();
+        updateSystemPrompt('發球起點已選定（跟隨發球員），請點選對方半場設定落點', 'info');
       } else {
-        updateSystemPrompt('第 1 拍已完成，可拖曳接球方球員調整站位', 'info');
+        updateSystemPrompt('拖曳發球員可調整站位，球起點跟著他', 'info');
       }
+      startDrag(playerHit.id, 'real');
       return;
     }
     // 接球方（recoverer）球員可拖曳設定站位
@@ -282,6 +312,12 @@ function beginPlayerAction(playerHit) {
 
   // 第 2 拍起：僅半透明球員可拖曳
   if (playerHit.kind === 'preview') {
+    // v0.5 第一步修正：落點未確認前，回動方 ghost 不可拖（先點地面設終點）
+    const team = playerHit.id.startsWith('A') ? 'A' : 'B';
+    if (team === shot.recoverer && shot.ballFrom && !shot.endpointConfirmed) {
+      updateSystemPrompt('請先點選對方半場設定球終點', 'warn');
+      return;
+    }
     startDrag(playerHit.id, 'preview');
   } else {
     updateSystemPrompt('實體球員不可拖曳，請拖曳半透明球員', 'warn');
@@ -296,6 +332,8 @@ function beginBallPick(shot) {
     return;
   }
   ballPickMode = true;
+  // v0.5 修復問題 5：選中球 → 球放大（鎖定俯瞰時）+ 黃色光圈
+  setBallSelected(true, isViewLocked());
   updateSystemPrompt('已選中球，請點選地面改變終點位置', 'info');
 }
 
@@ -305,6 +343,7 @@ function startDrag(id, kind) {
   if (controls) controls.enabled = false;
   isDragging = true;
   dragTarget = { id, kind };
+  dragMoved = false;
 }
 
 // ========== Pointer Move ==========
@@ -316,6 +355,7 @@ function handlePointerMove(e) {
 
   if (isDragging && dragTarget) {
     e.preventDefault();
+    dragMoved = true;
     updatePointer(e);
     const ground = pickGround();
     if (!ground) return;
@@ -333,8 +373,12 @@ function handlePointerMove(e) {
   }
 
   // 移動超過點擊門檻 → 視為旋轉視角，取消地面點擊
+  // v0.5 第一步修正（路徑二）：僅在視角可旋轉（未鎖定）時取消；
+  // 鎖定中視角不會轉動，按下後的小幅移動仍視為地面點擊
   if (pendingGroundClick) {
-    if (Math.hypot(clientX - downClientX, clientY - downClientY) > CLICK_THRESHOLD_PX) {
+    const controls = getControls();
+    const canRotate = !controls || controls.enabled;
+    if (canRotate && Math.hypot(clientX - downClientX, clientY - downClientY) > CLICK_THRESHOLD_PX) {
       pendingGroundClick = false;
     }
   }
@@ -348,8 +392,8 @@ function handleRealPlayerDrag(ground, shot, idx) {
   if (idx === 0) {
     pos = clampToCourt(ground.x, ground.z);
   } else if (idx === 1) {
-    // 接球方僅可在己方半場
-    pos = clampToOwnHalf(shot.recoverer, ground.x, ground.z);
+    // 第 1 拍：發球方/接球方各限己方半場
+    pos = clampToOwnHalf(id.startsWith(shot.mover) ? shot.mover : shot.recoverer, ground.x, ground.z);
   } else {
     pos = clampToCourt(ground.x, ground.z);
   }
@@ -365,6 +409,13 @@ function handleRealPlayerDrag(ground, shot, idx) {
       shots[1].ballFrom.x = pos.x;
       shots[1].ballFrom.z = pos.z;
     }
+  }
+
+  // v0.5 階段5：第 1 拍拖動發球員 → 球起點跟著他（高度維持發球高度）
+  if (idx === 1 && id.startsWith(shot.mover) && shot.ballFrom) {
+    shot.ballFrom.x = pos.x;
+    shot.ballFrom.z = pos.z;
+    sync3DPositions();
   }
 
   // 第 1 拍拖動接球方：即時更新位置
@@ -387,7 +438,9 @@ function handlePreviewDrag(ground, shot, idx) {
     // ① 移動方：吸附上一拍攔截點
     const shots = getShots();
     const prevShot = shots[idx - 1];
-    const nearest = prevShot ? findNearestInterceptPoint(ground.x, ground.z, prevShot.interceptPoints) : null;
+    // v0.5 第二步：未選 level 時預設低位，只吸附該 level 的攔截點
+    const targetLevel = shot.hitLevelOverride ? (shot.hitLevel || 'low') : 'low';
+    const nearest = prevShot ? findNearestInterceptPoint(ground.x, ground.z, prevShot.interceptPoints, targetLevel) : null;
 
     if (nearest) {
       const ip = nearest.ip;
@@ -405,16 +458,26 @@ function handlePreviewDrag(ground, shot, idx) {
       if (shot.players[id]) shot.players[id].speed = ip.moveSpeed;
       shot.previewPositions[id] = { x: ip.pt.x, z: ip.pt.z };
       shot.pendingTo = false;
+      // v0.5 第一步：重新吸附 → 舊終點失效，需重新點選地面確認
+      shot.endpointConfirmed = false;
+      shot.recoverConfirmed = false;
       ballPickMode = false;
+      // v0.5 修復問題 5：重新吸附 → 取消選中視覺
+      setBallSelected(false);
       updateSystemPrompt(`已吸附攔截點（高度 ${ip.height.toFixed(2)}m），請點選對方半場設定球終點`, 'ok');
     } else {
       const pos = clampToOwnHalf(team, ground.x, ground.z);
       previewMesh.position.set(pos.x, 0, pos.z);
+      // v0.5：未吸附時仍記錄拖曳位置（供參數面板即時算速度）
+      if (!shot.previewPositions) shot.previewPositions = {};
+      shot.previewPositions[id] = { x: pos.x, z: pos.z };
       shot.ballFrom = null;
       shot.selectedInterceptIndex = null;
       shot.hitPoint = null;
       shot.interception = null;
       shot.pendingTo = true;
+      shot.endpointConfirmed = false;
+      shot.recoverConfirmed = false;
       updateSystemPrompt('未吸附攔截點，放開後本回合結束（不生成下一拍）', 'warn');
     }
   } else if (team === shot.recoverer) {
@@ -457,10 +520,20 @@ function handlePointerUp(e) {
           updateSystemPrompt('未吸附攔截點，球落地，本回合結束', 'warn');
         }
       } else if (team === shot.recoverer) {
-        shot.recoverConfirmed = true;
-        updateSystemPrompt('本拍完成，可新增下一拍', 'ok');
-        updateLog();
+        // v0.5 第一步修正：零移動的點擊不算回動完成（避免誤吞地面點擊）
+        if (dragMoved) {
+          shot.recoverConfirmed = true;
+          updateSystemPrompt('本拍完成，可新增下一拍', 'ok');
+          updateLog();
+        } else {
+          updateSystemPrompt('請先點選對方半場設定球終點', 'warn');
+        }
       }
+    }
+
+    // v0.5 階段5：實體球員拖曳結束 → 重建 3D 軌跡線（第 1 拍球起點跟隨發球員）
+    if (dragTarget.kind === 'real') {
+      refresh3DShotView(shot);
     }
 
     const controls = getControls();
@@ -482,6 +555,8 @@ function handleGroundClick(groundPoint, shot) {
   // 球複選模式：重新設定終點
   if (ballPickMode) {
     ballPickMode = false;
+    // v0.5 修復問題 5：完成設定 → 取消選中視覺
+    setBallSelected(false);
     finalizeBallEnd(groundPoint, shot);
     return;
   }
@@ -519,7 +594,24 @@ function finalizeBallEnd(groundPoint, shot) {
 
   shot.ballTo = { x: pos.x, y: 0.1, z: pos.z };
   shot.pendingTo = false;
+  // v0.5 第一步：標記當前拍落點已確認（回動方 ghost 此後才可拖曳）
+  shot.endpointConfirmed = true;
   autoMatchShotProperties(shot, getShots(), state.mode, state.appMode);
+
+  // v0.5 修復問題 1：改終點後級聯後續拍起點
+  const shots = getShots();
+  cascadeBallPositions(idx, shots, state.mode, state.appMode);
+
+  // v0.5 修復問題 1：後續拍球員退回起點（cascadeBallPositions 已把 players 對齊
+  // 上一拍結束位置），並清除吸附結果，待用戶重新吸附
+  for (let k = idx + 1; k < shots.length; k++) {
+    const s = shots[k];
+    s.hitPoint = null;
+    s.interception = null;
+    s.selectedInterceptIndex = null;
+    s.endpointConfirmed = false;
+    s.recoverConfirmed = false;
+  }
 
   // 生成本拍攔截點（供下一拍 mover 使用）。
   // 3C-1 角色交替：下一拍 mover = 本拍 recoverer，無需下一拍已存在。
@@ -547,6 +639,64 @@ function finalizeBallEnd(groundPoint, shot) {
   updateSystemPrompt(`球終點已設定，請拖曳回動方（${shot.recoverer}隊）球員到回中位置`, 'ok');
 }
 
+// ========== v0.5 第二步：依所選 level 重新生成上一拍攔截點 ==========
+
+/**
+ * 依當前拍選中的 level（未選預設低位），重新生成上一拍的攔截點。
+ * 只動 prevShot.interceptPoints；已吸附的 ballFrom / hitPoint 保留不變。
+ */
+export function regenerateInterceptPointsForShot(shot) {
+  const shots = getShots();
+  const idx = shots.indexOf(shot);
+  if (idx < 2) return;
+  const prevShot = shots[idx - 1];
+  if (!prevShot || prevShot.isSetup || prevShot.pendingTo) return;
+
+  const state = getState();
+  const level = shot.hitLevelOverride ? (shot.hitLevel || 'low') : 'low';
+  const players = getPlayers(state.mode);
+  const moverId = (players[shot.mover] || [])[0];
+  const moverStartPos = moverId
+    ? (prevShot.previewPositions?.[moverId] || prevShot.players?.[moverId])
+    : null;
+  const prevMoveSpeed = (idx - 1) === 1
+    ? SPEED_BASELINE.FIRST_SHOT
+    : (shots[idx - 2]?.moveSpeed || SPEED_BASELINE.FIRST_SHOT);
+
+  if (moverStartPos) {
+    prevShot.interceptPoints = generateInterceptPoints(prevShot, moverStartPos, shot.mover, prevMoveSpeed, level);
+  }
+}
+
+// v0.5 第二步：擊球高度改為用戶主動選（系統只列所選 level 的攔截點）
+window.__setHitLevel = function(level) {
+  const shot = getCurrentShot();
+  const state = getState();
+  if (!shot || shot.isSetup) return;
+  if (state.currentShot === 1) return;   // 第 1 拍固定低位發球
+
+  shot.hitLevel = level;
+  shot.hitLevelOverride = true;
+
+  // 保留已吸附點（ballFrom / hitPoint 不動），只重列所選 level 的攔截點
+  regenerateInterceptPointsForShot(shot);
+  // 對應高度光圈變亮
+  highlightInterceptRings(level);
+  refresh3DShotView(shot);
+  render2D();
+  sync3DPositions();
+  renderSideProfile(shot);
+  updateParamPanel();
+  updateLog();
+
+  if (shot.hitPoint && shot.hitPoint.level && shot.hitPoint.level !== level) {
+    updateSystemPrompt('當前點與所選 level 不符，可重新拖曳吸附', 'warn');
+  } else {
+    const label = level === 'high' ? '高位' : level === 'mid' ? '中位' : '低位';
+    updateSystemPrompt(`攔截高度已切換為${label}，僅顯示該高度的攔截點`, 'info');
+  }
+};
+
 // ========== 拍次切換提示（main.js 鉤子呼叫） ==========
 
 export function onShotChanged3D() {
@@ -554,6 +704,8 @@ export function onShotChanged3D() {
   if (!shot) return;
   const idx = getCurrentIndex();
   ballPickMode = false;
+  // v0.5 修復問題 5：切拍 → 取消選中視覺
+  setBallSelected(false);
 
   if (idx === 0) {
     updateSystemPrompt('拖曳球員可調整發接發站位', 'info');
@@ -564,9 +716,13 @@ export function onShotChanged3D() {
       updateSystemPrompt('第 1 拍完成，可新增第 2 拍', 'ok');
     }
   } else {
+    // v0.5 第二步：切到此拍時，依所選 level 重整上一拍攔截點顯示
+    regenerateInterceptPointsForShot(shot);
+    refresh3DShotView(shot);
+
     if (!shot.ballFrom) {
       updateSystemPrompt(`請拖曳半透明球員（移動方 ${shot.mover}隊）吸附光圈`, 'info');
-    } else if (shot.pendingTo || !shot.ballTo) {
+    } else if (!shot.endpointConfirmed) {
       updateSystemPrompt('已吸附攔截點，請點選對方半場設定球終點', 'info');
     } else if (!shot.recoverConfirmed) {
       updateSystemPrompt(`請拖曳回動方（${shot.recoverer}隊）球員到回中位置`, 'info');

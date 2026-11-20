@@ -119,7 +119,6 @@
 }
 
 /* ===== 階段 2 面板尺寸 ===== */
-#param-panel,
 #diag-panel {
   width: 300px;
 }
@@ -133,7 +132,6 @@
   width: 340px;
 }
 
-#param-panel .fw-body,
 #diag-panel .fw-body {
   max-height: calc(100vh - 130px);
 }
@@ -154,7 +152,6 @@
   .float-window .fw-body {
     max-height: calc(100vh - 130px);
   }
-  #param-panel,
   #sideprofile-panel,
   #diag-panel,
   #log-panel,

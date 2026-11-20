@@ -3,7 +3,7 @@
 import { showToast } from './utils/toast.js';
 import { getState, getShots, getCurrentShot, getCurrentIndex, setCurrentIndex, getAnimTime, setAnimTime } from './core/state.js';
 import { getShotDuration, getTotalRallyDuration } from './core/physics.js';
-import { newShot, initDemo, autoMatchShotProperties, matchReceiverSpeed, applySmartPositions, cascadeBallPositions, updateShot1Server, computeHitPoint } from './models/shot.js?v=0.31c';
+import { newShot, initDemo, autoMatchShotProperties, matchReceiverSpeed, applySmartPositions, cascadeBallPositions, updateShot1Server, computeHitPoint, getShotTerminalState } from './models/shot.js?v=0.31c';
 import { resizeCanvas, render2D, m2px, px2m } from './2d/renderer.js';
 import { initInteractions } from './2d/interactions.js';
 import { initSideProfile, renderSideProfile } from './2d/sideprofile.js';
@@ -11,8 +11,8 @@ import { initScene, getScene, getCamera, getRenderer, getControls } from './3d/s
 import { buildCourt, createShuttle, buildPlayers, sync3DPositions, clearBallTrail, buildPreviewPlayers, syncPreviewPositions, buildInterceptRings, highlightInterceptRings, refresh3DShotView } from './3d/entities.js';
 import { init3DInteractions, onShotChanged3D, get3DInteractionsState } from './3d/interactions.js';
 import { startAnimation } from './3d/animation.js';
-import { setCameraView } from './3d/controls.js';
-import { updateShotInfo, updateHUD, updateParamPanel } from './ui/panels.js';
+import { setCameraView, setViewLock } from './3d/controls.js';
+import { updateShotInfo, updateHUD, updateParamPanel, updateSystemPrompt } from './ui/panels.js';
 import { updateLog } from './ui/logs.js';
 import { getScriptLibrary, getCurrentScriptId, syncCurrentToLibrary, loadScriptFromLibrary, addScript, deleteScript, editScriptName, updateScriptsList, exportAllScripts, importScripts, getCurrentScriptName, getScriptTypeLabel } from './ui/scripts.js';
 import { initWindowManager, registerWindow, toggleWindow } from './ui/window-manager.js';
@@ -25,6 +25,7 @@ window.autoMatchShotProperties = autoMatchShotProperties;
 window.applySmartPositions = applySmartPositions;
 window.cascadeBallPositions = cascadeBallPositions;
 window.updateShot1Server = updateShot1Server;
+window.getShotTerminalState = getShotTerminalState;
 
 window.getState = getState;
 window.getShots = getShots;
@@ -39,6 +40,7 @@ window.px2m = px2m;
 
 window.sync3DPositions = sync3DPositions;
 window.setCameraView = setCameraView;
+window.setViewLock = setViewLock;
 window.clearBallTrail = clearBallTrail;
 
 // v0.5 3C-1：3D 場景互動視覺函數
@@ -111,55 +113,53 @@ window.setArcType = function(type) {
   const shots = getShots();
   if (shot && !shot.isSetup) {
     shot.arcType = type;
+    shot.arcTypeOverride = true;
     shot.apexOverride = false;
     autoMatchShotProperties(shot, shots, state.mode, state.appMode);
-    // 統一智能匹配：球路改變 → 接球方速度依新球路重匹配（band = 下一拍 hitLevel）
-    matchReceiverSpeed(shot, shots);
-    cascadeBallPositions(getCurrentIndex(), shots, state.mode, state.appMode);
+
+    // v0.5：球路變 → 下一拍吸附失效 → 清空下一拍攔截（保留 previewPositions）
+    const idx = getCurrentIndex();
+    const nextShot = shots[idx + 1];
+    if (nextShot && nextShot.hitPoint) {
+      nextShot.ballFrom = null;
+      nextShot.hitPoint = null;
+      nextShot.interception = null;
+      nextShot.selectedInterceptIndex = null;
+      nextShot.pendingTo = true;
+      nextShot.endpointConfirmed = false;
+      nextShot.recoverConfirmed = false;
+      updateSystemPrompt('球路已改變，下一拍的擊球點需重新吸附', 'warn');
+    }
+
     render2D();
     sync3DPositions();
     renderSideProfile(shot);
     updateParamPanel();
     updateLog();
+    refresh3DShotView(shot);
   }
 };
 
 window.setHitLevel = function(level) {
   const shot = getCurrentShot();
-  const state = getState();
+  if (!shot || shot.isSetup) return;
+
+  // 超極限拒絕：先檢查該帶位是否物理可達
   const shots = getShots();
-
-  if (shot && !shot.isSetup) {
-    // 超極限拒絕：手動改高度前，先檢查該帶位是否物理可達
-    const idx0 = getCurrentIndex();
-    const prevShot0 = idx0 > 0 ? shots[idx0 - 1] : null;
-    if (prevShot0 && !prevShot0.isSetup && !prevShot0.pendingTo) {
-      const testHit = computeHitPoint(prevShot0, idx0 > 1 ? shots[idx0 - 2] : null, level);
-      if (!testHit) {
-        const levelName = level === 'high' ? '高位' : (level === 'mid' ? '中位' : '低位');
-        showToast('該帶位不可達，已保持原設定：' + levelName);
-        render2D(); sync3DPositions(); renderSideProfile(shot); updateParamPanel(); updateLog();
-        return;
-      }
+  const idx0 = getCurrentIndex();
+  const prevShot0 = idx0 > 0 ? shots[idx0 - 1] : null;
+  if (prevShot0 && !prevShot0.isSetup && !prevShot0.pendingTo) {
+    const testHit = computeHitPoint(prevShot0, idx0 > 1 ? shots[idx0 - 2] : null, level);
+    if (!testHit) {
+      const levelName = level === 'high' ? '高位' : (level === 'mid' ? '中位' : '低位');
+      showToast('該帶位不可達，已保持原設定：' + levelName);
+      return;
     }
-    shot.hitLevel = level;
-    shot.hitLevelOverride = true;
+  }
 
-    // 統一智能匹配：改 hitLevel → 前一拍接球方速度重匹配（band = 本拍 hitLevel）
-    if (getCurrentIndex() > 0) {
-      matchReceiverSpeed(shots[getCurrentIndex() - 1], shots);
-    }
-    cascadeBallPositions(Math.max(1, getCurrentIndex() - 1), shots, state.mode, state.appMode);
-    applySmartPositions(shot, shots, state.mode, state.appMode);
-
-    // v0.5 3C-1：對應高度光圈變亮
-    highlightInterceptRings(level);
-
-    render2D();
-    sync3DPositions();
-    renderSideProfile(shot);
-    updateParamPanel();
-    updateLog();
+  // 其餘（設值/重列攔截點/光圈/重繪/refresh3D）全交給 __setHitLevel
+  if (window.__setHitLevel) {
+    window.__setHitLevel(level);
   }
 };
 
@@ -183,14 +183,13 @@ window.setApexHeight = function(h) {
   if (shot && !shot.isSetup) {
     shot.apexHeight = Math.max(1.0, Math.min(8.0, h));
     shot.apexOverride = true;
-    // 統一智能匹配：頂點改變 → 接球方速度重匹配 → 攔截點 → 站位 → 下一拍起點
-    matchReceiverSpeed(shot, shots);
-    cascadeBallPositions(getCurrentIndex(), shots, state.mode, state.appMode);
+    // v0.5：頂點高度只影響軌跡，不重算速度/不級聯（保留吸附的 hitPoint）
     render2D();
     sync3DPositions();
     renderSideProfile(shot);
     updateParamPanel();
     updateLog();
+    refresh3DShotView(shot);
   }
 };
 
@@ -206,14 +205,13 @@ window.setApexPos = function(pos) {
   if (shot && !shot.isSetup) {
     shot.apexPos = Math.max(0.05, Math.min(0.95, pos));
     shot.apexOverride = true;
-    // 統一智能匹配：頂點位置改變 → 接球方速度重匹配 → 攔截點 → 站位 → 下一拍起點
-    matchReceiverSpeed(shot, shots);
-    cascadeBallPositions(getCurrentIndex(), shots, state.mode, state.appMode);
+    // v0.5：頂點位置只影響軌跡，不重算速度/不級聯（保留吸附的 hitPoint）
     render2D();
     sync3DPositions();
     renderSideProfile(shot);
     updateParamPanel();
     updateLog();
+    refresh3DShotView(shot);
   }
 };
 
@@ -261,6 +259,68 @@ function updateLogButton() {
   }
 }
 window.updateLogButton = updateLogButton;
+
+// ========== 參數控制台右側抽屜（v0.5 階段5） ==========
+
+const PARAM_DRAWER_MIN = 240;
+const PARAM_DRAWER_MAX = 560;
+let paramDrawerWidth = 360;   // 默認寬度（px）（v0.5 修復問題 2-0：320 → 360）
+
+function applyParamDrawerWidth() {
+  const drawer = document.getElementById('param-drawer');
+  const container = document.getElementById('container3d');
+  if (!drawer || !container) return;
+  const closed = drawer.classList.contains('closed');
+  drawer.style.width = paramDrawerWidth + 'px';
+  container.style.right = closed ? '0px' : paramDrawerWidth + 'px';
+  // 觸發 scene.js 的 resize 監聽，即時重設 renderer 尺寸
+  window.dispatchEvent(new Event('resize'));
+}
+
+function initParamDrawer() {
+  const drawer = document.getElementById('param-drawer');
+  const resizer = document.getElementById('param-drawer-resizer');
+  const btn = document.getElementById('btn-console-param');
+  if (!drawer || !resizer || !btn) return;
+
+  // 頂欄按鈕開關抽屜（默認開啟）
+  btn.classList.add('active');
+  btn.addEventListener('click', () => {
+    drawer.classList.toggle('closed');
+    btn.classList.toggle('active', !drawer.classList.contains('closed'));
+    applyParamDrawerWidth();
+  });
+
+  // 左緣拖動條：即時調整抽屜寬度 + 3D 場景寬度（滑鼠 + 觸控）
+  let dragging = false;
+  const onMove = (e) => {
+    if (!dragging) return;
+    const cx = e.touches ? e.touches[0].clientX : e.clientX;
+    paramDrawerWidth = Math.max(PARAM_DRAWER_MIN, Math.min(PARAM_DRAWER_MAX, window.innerWidth - cx));
+    applyParamDrawerWidth();
+    e.preventDefault();
+  };
+  const onUp = () => {
+    dragging = false;
+    resizer.classList.remove('dragging');
+  };
+  resizer.addEventListener('mousedown', (e) => {
+    dragging = true;
+    resizer.classList.add('dragging');
+    e.preventDefault();
+  });
+  resizer.addEventListener('touchstart', (e) => {
+    dragging = true;
+    resizer.classList.add('dragging');
+    e.preventDefault();
+  }, { passive: false });
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('touchmove', onMove, { passive: false });
+  window.addEventListener('mouseup', onUp);
+  window.addEventListener('touchend', onUp);
+
+  applyParamDrawerWidth();
+}
 
 // ========== 初始化 ==========
 
@@ -315,12 +375,12 @@ function init() {
 
   initWindowManager();
   registerWindow('integrated-toolbar', { btnId: 'btn-console-play',   defaultLeftPercent: 1,  defaultTopPercent: 1  });
-  registerWindow('param-panel',        { btnId: 'btn-console-param',  defaultLeftPercent: 1,  defaultTopPercent: 60 });
-  registerWindow('sideprofile-panel',  { btnId: 'btn-sideprofile',    defaultLeftPercent: 80, defaultTopPercent: 40 });
-  registerWindow('diag-panel',         { btnId: 'btn-diag',           defaultLeftPercent: 1,  defaultTopPercent: 90 });
   registerWindow('log-panel',          { btnId: 'btn-log',            defaultLeftPercent: 80, defaultTopPercent: 1  });
   registerWindow('scripts-panel',      { btnId: 'btn-scripts',        defaultLeftPercent: 40, defaultTopPercent: 1  });
   window.toggleFloatWindow = toggleWindow;
+
+  // v0.5 階段5：參數控制台改為右側固定抽屜（非浮動小窗）
+  initParamDrawer();
 
   bindUIEvents();
   updateLogButton();
@@ -447,11 +507,23 @@ function bindUIEvents() {
   document.getElementById('btn-add').addEventListener('click', () => {
     const state = getState();
     const shots = getShots();
+    // v0.5：前拍下網或落地 → 提示不可新增
+    if (shots.length > 0) {
+      const prev = shots[shots.length - 1];
+      const terminal = getShotTerminalState(prev);
+      if (terminal && !terminal.canAddNext) {
+        const reason = terminal.netted ? '球下網' : '球落地';
+        showToast(`${reason}，本回合結束，不可新增下一拍`);
+        return;
+      }
+    }
     const shot = newShot(shots.length, shots, state.mode, state.appMode);
     shot.pendingTo = true;
     shots.push(shot);
     cascadeBallPositions(shots.length - 1, shots, state.mode, state.appMode);
     window.setCurrentShot(shots.length - 1);
+    // v0.5 階段5：新增拍後自動鎖定視角並切俯瞰
+    setViewLock(true);
   });
 
   document.getElementById('btn-del').addEventListener('click', () => {

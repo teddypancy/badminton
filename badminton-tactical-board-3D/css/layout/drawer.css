@@ -76,3 +76,146 @@
   background: var(--color-primary);
   color: #fff;
 }
+
+/* ===== 3D 場景容器（右側抽屜壓縮，不覆蓋） ===== */
+#container3d {
+  position: fixed;
+  top: 52px;
+  left: 0;
+  bottom: 0;
+  right: 320px;
+  overflow: hidden;
+}
+
+/* ===== 參數控制台（右側固定抽屜） ===== */
+#param-drawer {
+  position: fixed;
+  top: 52px;
+  right: 0;
+  bottom: 0;
+  width: 360px;
+  background: var(--bg-panel);
+  backdrop-filter: blur(12px);
+  border-left: 1px solid var(--border-color-light);
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+}
+
+#param-drawer.closed {
+  display: none;
+}
+
+/* 左緣拖動條 */
+#param-drawer-resizer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 2;
+  touch-action: none;
+}
+
+#param-drawer-resizer:hover,
+#param-drawer-resizer.dragging {
+  background: rgba(245, 124, 0, 0.35);
+}
+
+#param-drawer .drawer-title {
+  padding: 8px 12px;
+  font-size: var(--font-md);
+  font-weight: 600;
+  color: var(--text-accent);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-sm);
+}
+
+/* v0.5：側視圖嵌參數抽屜頂部 */
+#param-sideprofile {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+  background: var(--bg-panel-light);
+}
+#param-sideprofile #sideArcCanvas {
+  width: 100%;
+  height: 140px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  display: block;
+}
+
+#param-diag-inline {
+  font-size: 10px;
+  font-weight: 400;
+  text-align: right;
+  line-height: 1.3;
+  max-width: 60%;
+}
+#param-diag-inline .physics-diag {
+  display: inline-block;
+  padding: 2px 6px;
+  margin-bottom: 0;
+}
+
+#param-drawer .drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 拍次管理：標題列（標題 + 上/下拍導航同一行，不強制換行） */
+#param-shot-mgmt .section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-sm);
+  flex-wrap: nowrap;
+  margin-bottom: var(--gap-md);
+}
+
+#param-shot-mgmt .section-head h4 {
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+#param-shot-mgmt .shot-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  flex-shrink: 0;
+}
+
+/* v0.5 修復問題 2-1：拍次管理四按鈕同一行 */
+#param-shot-mgmt .shot-controls {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+#param-shot-mgmt .shot-controls .btn {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  font-size: var(--font-sm);
+}
+
+/* v0.5：參數控制台底部五項數據 */
+#param-stats-footer {
+  font-size: 10px;
+}
+#param-stats-footer .stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}

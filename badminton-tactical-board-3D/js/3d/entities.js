@@ -4,12 +4,13 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.m
 import { COURT } from '../config/constants.js';
 import { getState, getCurrentShot, getShots } from '../core/state.js';
 import { getPlayers } from '../models/player.js';
-import { getTrajectoryPoint } from '../core/physics.js';
+import { getTrajectoryPoint, detectNetCollision } from '../core/physics.js';
 import { getTrajectoryData } from '../core/trajectory.js';
 import { getScene } from './scene.js';
 
 let playerMeshes = {};
 let shuttleMesh = null;
+let landingShuttleMesh = null;   // v0.5 第一步：當前拍落點的羽毛球物件（可選中）
 let trajectoryMesh = null;
 let trailMesh = null;
 export let ballTrail = [];
@@ -130,8 +131,8 @@ export function buildCourt() {
 
 // ========== 建立羽球 ==========
 
-export function createShuttle() {
-  const scene = getScene();
+// 羽球外觀（錐形裙 + 球頭），擊球點與落點各一個
+function makeShuttleGroup() {
   const group = new THREE.Group();
 
   const coneGeo = new THREE.ConeGeometry(0.08, 0.12, 12, 1, true);
@@ -146,17 +147,31 @@ export function createShuttle() {
   group.add(cone);
 
   const headGeo = new THREE.SphereGeometry(0.04, 12, 12);
-  const headMat = new THREE.MeshStandardMaterial({ 
-    color: 0xffd54f, 
-    roughness: 1.0, 
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xffd54f,
+    roughness: 1.0,
     metalness: 0.0
   });
   const head = new THREE.Mesh(headGeo, headMat);
   head.position.y = 0.01;
   group.add(head);
 
-  shuttleMesh = group;
+  return group;
+}
+
+export function createShuttle() {
+  const scene = getScene();
+
+  // 擊球點的球
+  shuttleMesh = makeShuttleGroup();
   scene.add(shuttleMesh);
+
+  // 當前拍落點的球（平時隱藏，軌跡建立時顯示，可被點擊選中）
+  landingShuttleMesh = makeShuttleGroup();
+  landingShuttleMesh.visible = false;
+  landingShuttleMesh.userData.role = 'landing';
+  scene.add(landingShuttleMesh);
+
   return shuttleMesh;
 }
 
@@ -218,10 +233,23 @@ export function sync3DPositions(atEnd = false) {
   const shot = getCurrentShot();
   if (!shot) return;
 
-  Object.entries(shot.players).forEach(([id, pos]) => {
-    if (playerMeshes[id]) {
-      playerMeshes[id].position.set(pos.x, 0, pos.z);
-    }
+  // v0.5 修復問題 8-1：實體球員 = 上一拍結束位置
+  // 第 0 拍：設定拍站位；第 1 拍：第 0 拍 players；
+  // 第 n 拍（n≥2）：第 n-1 拍 previewPositions[id]（無則第 n-1 拍 players[id]）
+  const shots = getShots();
+  const idx = shots.indexOf(shot);
+  let endPosById = null;
+  if (idx === 1) {
+    endPosById = shots[0]?.players || null;
+  } else if (idx >= 2) {
+    const prev = shots[idx - 1];
+    endPosById = { ...(prev?.players || {}), ...(prev?.previewPositions || {}) };
+  }
+
+  Object.entries(shot.players).forEach(([id, cur]) => {
+    if (!playerMeshes[id]) return;
+    const pos = endPosById ? (endPosById[id] || cur) : cur;
+    playerMeshes[id].position.set(pos.x, 0, pos.z);
   });
 
   if (shot.isSetup) {
@@ -318,6 +346,45 @@ export function clearBallTrail() {
 
 export function getPlayerMeshes() { return playerMeshes; }
 export function getShuttleMesh() { return shuttleMesh; }
+export function getLandingShuttleMesh() { return landingShuttleMesh; }
+
+// ========== v0.5 修復問題 5：選中球的視覺回饋 ==========
+let ballHighlightRing = null;
+
+export function setBallSelected(selected, isTopView) {
+  const shuttle = getShuttleMesh();
+  const scene = getScene();
+
+  if (ballHighlightRing) {
+    scene.remove(ballHighlightRing);
+    if (ballHighlightRing.geometry) ballHighlightRing.geometry.dispose();
+    if (ballHighlightRing.material) ballHighlightRing.material.dispose();
+    ballHighlightRing = null;
+  }
+
+  if (!shuttle) return;
+
+  if (selected) {
+    const scale = isTopView ? 1.8 : 1.0;
+    shuttle.scale.set(scale, scale, scale);
+
+    const geo = new THREE.RingGeometry(0.12, 0.18, 32);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffd54f,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    ballHighlightRing = new THREE.Mesh(geo, mat);
+    ballHighlightRing.rotation.x = -Math.PI / 2;
+    ballHighlightRing.position.copy(shuttle.position);
+    ballHighlightRing.position.y = 0.05;
+    scene.add(ballHighlightRing);
+  } else {
+    shuttle.scale.set(1, 1, 1);
+  }
+}
 
 // ========== 擊球水紋 ==========
 let rippleMesh = null;
@@ -432,7 +499,9 @@ export function buildPreviewPlayers() {
 }
 
 /**
- * 同步預覽球員位置：mover / recoverer 顯示於實體球員位置，其餘隱藏
+ * 同步預覽球員位置：mover / recoverer 顯示於當前拍結束位置，其餘隱藏
+ * v0.5 修復問題 8-2：位置 = 當前拍 previewPositions[id]（球軌跡結束時要移動到的位置），
+ * 尚未設定 previewPositions 時顯示 shot.players[id]
  */
 export function syncPreviewPositions() {
   const state = getState();
@@ -450,18 +519,18 @@ export function syncPreviewPositions() {
   ]);
 
   Object.entries(previewMeshes).forEach(([id, previewMesh]) => {
-    const realMesh = playerMeshes[id];
-    if (!realMesh) {
+    if (!activeIds.has(id)) {
       previewMesh.visible = false;
       return;
     }
-    if (activeIds.has(id)) {
-      previewMesh.position.copy(realMesh.position);
-      previewMesh.scale.set(1, 1, 1);
-      previewMesh.visible = true;
-    } else {
+    const pos = (shot.previewPositions && shot.previewPositions[id]) || shot.players[id];
+    if (!pos) {
       previewMesh.visible = false;
+      return;
     }
+    previewMesh.position.set(pos.x, 0, pos.z);
+    previewMesh.scale.set(1, 1, 1);
+    previewMesh.visible = true;
   });
 }
 
@@ -490,10 +559,10 @@ export function updateRealPlayerScale() {
   });
 }
 
-// ========== v0.5 3C-1：攔截點光圈 ==========
+// ========== v0.5 第一步：攔截點（黃色實心圓，位於上一拍軌跡上） ==========
 
 /**
- * 依攔截點陣列建立光圈（固定大小，僅可達點顯示）
+ * 依攔截點陣列建立黃色實心圓球（位於上一拍軌跡的 3D 攔截位置，僅可達點顯示）
  */
 export function buildInterceptRings(interceptPoints) {
   const scene = getScene();
@@ -510,26 +579,24 @@ export function buildInterceptRings(interceptPoints) {
 
   interceptPoints.forEach(ip => {
     if (!ip.reachable) return;
-    const geo = new THREE.RingGeometry(0.09, 0.13, 24);
+    const geo = new THREE.SphereGeometry(0.09, 16, 16);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffd54f,
       transparent: true,
-      opacity: 0.7,
-      side: THREE.DoubleSide,
-      depthWrite: false
+      opacity: 0.95
     });
-    const ring = new THREE.Mesh(geo, mat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(ip.pt.x, 0.02, ip.pt.z);
-    ring.userData.level = ip.level;
-    ring.userData.interceptPoint = ip;
-    scene.add(ring);
-    window.__interceptRings.push(ring);
+    const dot = new THREE.Mesh(geo, mat);
+    // 置於上一拍軌跡上的實際攔截位置（含高度）
+    dot.position.set(ip.pt.x, ip.pt.y, ip.pt.z);
+    dot.userData.level = ip.level;
+    dot.userData.interceptPoint = ip;
+    scene.add(dot);
+    window.__interceptRings.push(dot);
   });
 }
 
 /**
- * 選高度時：對應 level 光圈變亮，其他變暗淡但仍可選
+ * 選高度時：對應 level 攔截點變亮，其他變暗淡但仍可選
  */
 export function highlightInterceptRings(level) {
   const rings = window.__interceptRings || [];
@@ -541,13 +608,13 @@ export function highlightInterceptRings(level) {
       ring.material.opacity = 0.3;
       ring.material.color.setHex(0xffd54f);
     } else {
-      ring.material.opacity = 0.7;
+      ring.material.opacity = 0.95;
       ring.material.color.setHex(0xffd54f);
     }
   });
 }
 
-// ========== v0.5 3C-1：3D 球軌跡線 ==========
+// ========== v0.5 第一步：3D 球軌跡（管狀加粗：上一拍藍、當前拍黃） ==========
 
 let prevTrajectoryMesh = null;
 let curTrajectoryMesh = null;
@@ -556,58 +623,108 @@ function buildTrajectoryLine(shot, color, opacity) {
   if (!shot || shot.isSetup || shot.pendingTo) return null;
   if (!shot.ballFrom || !shot.ballTo) return null;
 
-  const pts = [];
+  const group = new THREE.Group();
   const STEPS = 60;
-  for (let i = 0; i <= STEPS; i++) {
-    const p = getTrajectoryPoint(shot, i / STEPS);
-    pts.push(new THREE.Vector3(p.x, p.y, p.z));
+  const netInfo = detectNetCollision(shot);
+
+  if (netInfo.netted) {
+    // 下網：分兩段——t ≤ tNet 實線、t > tNet 虛線（降透明度）
+    const tNet = netInfo.t;
+    const solidSteps = Math.max(2, Math.ceil(STEPS * tNet));
+    const ptsSolid = [];
+    for (let i = 0; i <= solidSteps; i++) {
+      const t = (i / solidSteps) * tNet;
+      const p = getTrajectoryPoint(shot, t);
+      ptsSolid.push(new THREE.Vector3(p.x, p.y, p.z));
+    }
+    if (ptsSolid.length >= 2) {
+      const curve1 = new THREE.CatmullRomCurve3(ptsSolid, false, 'centripetal');
+      const geo1 = new THREE.TubeGeometry(curve1, Math.max(8, solidSteps), 0.03, 8, false);
+      const mat1 = new THREE.MeshBasicMaterial({ color, transparent: true, opacity });
+      group.add(new THREE.Mesh(geo1, mat1));
+    }
+    const dashSteps = Math.max(2, STEPS - solidSteps);
+    const ptsDash = [];
+    for (let i = 0; i <= dashSteps; i++) {
+      const t = tNet + (1 - tNet) * (i / dashSteps);
+      const p = getTrajectoryPoint(shot, t);
+      ptsDash.push(new THREE.Vector3(p.x, p.y, p.z));
+    }
+    if (ptsDash.length >= 2) {
+      const curve2 = new THREE.CatmullRomCurve3(ptsDash, false, 'centripetal');
+      const geo2 = new THREE.TubeGeometry(curve2, Math.max(8, dashSteps), 0.03, 8, false);
+      const mat2 = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: opacity * 0.3 });
+      group.add(new THREE.Mesh(geo2, mat2));
+    }
+  } else {
+    const pts = [];
+    for (let i = 0; i <= STEPS; i++) {
+      const p = getTrajectoryPoint(shot, i / STEPS);
+      pts.push(new THREE.Vector3(p.x, p.y, p.z));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    const geo = new THREE.TubeGeometry(curve, 80, 0.03, 8, false);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity });
+    group.add(new THREE.Mesh(geo, mat));
   }
-  const geo = new THREE.BufferGeometry().setFromPoints(pts);
-  const mat = new THREE.LineBasicMaterial({
-    color: color,
-    transparent: true,
-    opacity: opacity
-  });
-  return new THREE.Line(geo, mat);
+
+  return group;
 }
 
 function buildTrajectoryLines(shot) {
   const scene = getScene();
 
+  // v0.5：buildTrajectoryLine 回傳 Group（下網時含實線＋虛線兩段），需逐子物件 dispose
+  const disposeTrajectory = (mesh) => {
+    if (!mesh) return;
+    scene.remove(mesh);
+    mesh.traverse(child => {
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    });
+  };
+
   if (prevTrajectoryMesh) {
-    scene.remove(prevTrajectoryMesh);
-    prevTrajectoryMesh.geometry.dispose();
-    prevTrajectoryMesh.material.dispose();
+    disposeTrajectory(prevTrajectoryMesh);
     prevTrajectoryMesh = null;
   }
   if (curTrajectoryMesh) {
-    scene.remove(curTrajectoryMesh);
-    curTrajectoryMesh.geometry.dispose();
-    curTrajectoryMesh.material.dispose();
+    disposeTrajectory(curTrajectoryMesh);
     curTrajectoryMesh = null;
   }
 
   const shots = getShots();
   const idx = shots.indexOf(shot);
 
-  // 上一拍軌跡（淡藍）
+  // 上一拍軌跡（藍色加粗管）
   const prevShot = idx > 0 ? shots[idx - 1] : null;
   if (prevShot && !prevShot.isSetup) {
-    prevTrajectoryMesh = buildTrajectoryLine(prevShot, 0x81d4fa, 0.85);
+    prevTrajectoryMesh = buildTrajectoryLine(prevShot, 0x2196f3, 0.9);
     if (prevTrajectoryMesh) scene.add(prevTrajectoryMesh);
   }
 
-  // 本拍軌跡（黃）
-  curTrajectoryMesh = buildTrajectoryLine(shot, 0xffd54f, 0.95);
+  // 本拍軌跡（黃色加粗管）
+  curTrajectoryMesh = buildTrajectoryLine(shot, 0xffd54f, 1.0);
   if (curTrajectoryMesh) scene.add(curTrajectoryMesh);
+
+  // 當前拍落點羽毛球：隨當前拍軌跡顯示於 ballTo，可被點擊選中
+  if (landingShuttleMesh) {
+    if (curTrajectoryMesh && shot.ballTo) {
+      landingShuttleMesh.visible = true;
+      landingShuttleMesh.position.set(shot.ballTo.x, shot.ballTo.y || 0.1, shot.ballTo.z);
+    } else {
+      landingShuttleMesh.visible = false;
+    }
+  }
 }
 
 /**
- * v0.5 3C-2：播放時隱藏全軌跡線（只留拖尾）；非播放時由 refresh3DShotView 重建
+ * v0.5 3C-2：播放時隱藏全軌跡線與落點球（只留拖尾）；非播放時由 refresh3DShotView 重建
  */
 export function setTrajectoryLinesVisible(visible) {
   if (prevTrajectoryMesh) prevTrajectoryMesh.visible = visible;
   if (curTrajectoryMesh) curTrajectoryMesh.visible = visible;
+  if (landingShuttleMesh) landingShuttleMesh.visible = visible;
 }
 
 /**
