@@ -4,13 +4,15 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>🍀 隨機抽籤</title>
+  <title>🍀 機會命運天選系統</title>
   <style>
     :root {
       --primary: #3b82f6;
       --primary-dark: #2563eb;
       --bg-dark: #0f172a;
       --text-main: #1e293b;
+      --danger: #ef4444;
+      --warn: #f59e0b;
     }
 
     * {
@@ -47,7 +49,6 @@
       padding: 0.8rem 1rem;
       gap: 0.5rem;
       flex-shrink: 0;
-      background: transparent;
     }
 
     .title {
@@ -82,13 +83,11 @@
       align-items: center;
       justify-content: center;
       gap: 0.4rem;
-      letter-spacing: 0.05em;
       white-space: nowrap;
     }
 
     .draw-btn-top:active:not(:disabled) {
       transform: scale(0.95);
-      box-shadow: 0 2px 5px -2px rgba(30, 41, 59, 0.4);
     }
 
     .draw-btn-top:disabled {
@@ -110,7 +109,6 @@
       font-size: 1.1rem;
       cursor: pointer;
       box-shadow: 0 2px 8px rgba(0,0,0,0.05);
-      transition: all 0.2s;
       color: var(--text-main);
       flex-shrink: 0;
     }
@@ -164,19 +162,15 @@
       box-shadow: 0 6px 12px -4px rgba(37, 99, 235, 0.5), inset 0 2px 4px rgba(255,255,255,0.3);
       border: 1px solid rgba(255,255,255,0.2);
       text-shadow: 0 2px 4px rgba(0,0,0,0.2);
-      transition: all 0.1s;
       letter-spacing: 0.05em;
-      
       display: flex;
       align-items: center;
       justify-content: center;
       text-align: center;
       white-space: nowrap;
-      
       width: 100%;
       min-height: 3.5rem;
       padding: 0.5rem;
-      
       container-type: inline-size;
     }
 
@@ -189,42 +183,14 @@
       background: #334155;
       box-shadow: 0 10px 20px -5px rgba(0,0,0,0.3);
       color: #94a3b8;
-      transition: none;
     }
 
-    .display-area::before {
-      content: '';
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      width: 80vw;
-      height: 80vw;
-      max-width: 500px;
-      max-height: 500px;
-      background: radial-gradient(circle, rgba(59, 130, 246, 0.15) 0%, transparent 70%);
-      border-radius: 50%;
-      opacity: 0;
-      z-index: -1;
-      transition: opacity 0.5s;
-    }
-
-    .display-area.is-drawing::before {
-      animation: pulseGlow 2s infinite alternate;
-    }
-
-    @keyframes pulseGlow {
-      0% { opacity: 0.3; transform: translate(-50%, -50%) scale(0.9); }
-      100% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
-    }
-
-    /* ================= 設定面板 (滑出) ================= */
+    /* ================= 通用彈窗樣式 ================= */
     .overlay {
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
       background: rgba(15, 23, 42, 0.4);
       backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.3s;
@@ -236,269 +202,6 @@
       pointer-events: auto;
     }
 
-    .settings-panel {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      width: 100%;
-      background: rgba(255, 255, 255, 0.95);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border-radius: 2rem 2rem 0 0;
-      padding: 1.5rem;
-      box-shadow: 0 -10px 40px -10px rgba(0,0,0,0.1);
-      transform: translateY(100%);
-      transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-      z-index: 100;
-      max-height: 90vh;
-      overflow-y: auto;
-    }
-
-    .settings-panel.active {
-      transform: translateY(0);
-    }
-
-    .panel-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 1.5rem;
-      padding-bottom: 0.8rem;
-      border-bottom: 1px solid #e2e8f0;
-    }
-
-    .panel-title {
-      font-size: 1.2rem;
-      font-weight: 700;
-      color: var(--text-main);
-    }
-
-    .close-btn {
-      background: transparent;
-      border: none;
-      font-size: 1.5rem;
-      color: #94a3b8;
-      cursor: pointer;
-      padding: 0.2rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    /* 設定項目群組 */
-    .setting-group {
-      margin-bottom: 1.5rem;
-    }
-
-    .setting-label {
-      display: block;
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: #64748b;
-      margin-bottom: 0.6rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-
-    /* 名單切換按鈕 */
-    .class-tabs {
-      display: flex;
-      background: #f1f5f9;
-      border-radius: 1rem;
-      padding: 0.3rem;
-      gap: 0.2rem;
-      margin-bottom: 1rem;
-      flex-wrap: wrap;
-    }
-
-    .class-tab {
-      flex: 1;
-      min-width: 60px;
-      border: none;
-      background: transparent;
-      padding: 0.5rem 0.2rem;
-      border-radius: 0.8rem;
-      font-size: 0.85rem;
-      font-weight: 600;
-      color: #64748b;
-      cursor: pointer;
-      transition: 0.2s;
-      white-space: nowrap;
-    }
-
-    .class-tab.active {
-      background: white;
-      color: var(--text-main);
-      box-shadow: 0 2px 6px rgba(0,0,0,0.05);
-      font-weight: 700;
-    }
-
-    .class-tab:active {
-      transform: scale(0.96);
-    }
-
-    /* 自訂名單文字編輯區 */
-    .custom-editor {
-      display: none;
-      margin-bottom: 1rem;
-      animation: fadeIn 0.3s ease;
-    }
-
-    .custom-editor.active {
-      display: block;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(-5px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .custom-textarea {
-      width: 100%;
-      height: 120px;
-      padding: 0.8rem;
-      border-radius: 1rem;
-      border: 1px solid #cbd5e1;
-      font-size: 1rem;
-      font-family: inherit;
-      line-height: 1.5;
-      resize: vertical;
-      outline: none;
-      background: #f8fafc;
-      transition: border-color 0.2s;
-      color: var(--text-main);
-    }
-
-    .custom-textarea:focus {
-      border-color: #3b82f6;
-      background: white;
-    }
-
-    .save-btn {
-      width: 100%;
-      margin-top: 0.6rem;
-      background: #3b82f6;
-      color: white;
-      border: none;
-      border-radius: 0.8rem;
-      padding: 0.8rem;
-      font-size: 0.95rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.2s;
-      box-shadow: 0 4px 10px -4px rgba(59, 130, 246, 0.5);
-    }
-
-    .save-btn:active {
-      transform: scale(0.98);
-      background: #2563eb;
-    }
-
-    /* 按鈕組 (模式切換) */
-    .segmented-control {
-      display: flex;
-      background: #f1f5f9;
-      border-radius: 1rem;
-      padding: 0.3rem;
-    }
-
-    .segmented-control button {
-      flex: 1;
-      border: none;
-      background: transparent;
-      padding: 0.6rem;
-      border-radius: 0.8rem;
-      font-size: 0.95rem;
-      font-weight: 600;
-      color: #64748b;
-      cursor: pointer;
-      transition: 0.2s;
-    }
-
-    .segmented-control button.active {
-      background: white;
-      color: var(--text-main);
-      box-shadow: 0 2px 6px rgba(0,0,0,0.05);
-    }
-
-    /* 人數選擇器 */
-    .number-picker {
-      display: flex;
-      align-items: center;
-      background: #f1f5f9;
-      border-radius: 1rem;
-      width: fit-content;
-    }
-
-    .number-picker button {
-      background: transparent;
-      border: none;
-      width: 3rem;
-      height: 3rem;
-      font-size: 1.5rem;
-      color: var(--text-main);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 500;
-    }
-
-    .number-picker button:disabled {
-      opacity: 0.3;
-    }
-
-    .number-picker input {
-      width: 3.5rem;
-      border: none;
-      background: transparent;
-      text-align: center;
-      font-size: 1.2rem;
-      font-weight: 700;
-      color: var(--text-main);
-      outline: none;
-      -moz-appearance: textfield;
-    }
-
-    .number-picker input::-webkit-outer-spin-button,
-    .number-picker input::-webkit-inner-spin-button {
-      -webkit-appearance: none;
-      margin: 0;
-    }
-
-    /* 工具按鈕列 */
-    .tool-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.8rem;
-    }
-
-    .btn-outline {
-      background: white;
-      border: 1px solid #cbd5e1;
-      border-radius: 1rem;
-      padding: 0.8rem;
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: var(--text-main);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.4rem;
-      transition: all 0.2s;
-    }
-
-    .btn-outline:active {
-      background: #f8fafc;
-      transform: scale(0.98);
-    }
-
-    .btn-outline.wide {
-      grid-column: span 2;
-    }
-
-    /* 名單查看彈窗 */
     .modal-overlay {
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
@@ -518,10 +221,10 @@
     .modal-content {
       background: white;
       border-radius: 1.5rem;
-      padding: 1.5rem;
+      padding: 1.2rem;
       width: 100%;
-      max-width: 400px;
-      max-height: 80vh;
+      max-width: 420px;
+      max-height: 85vh;
       display: flex;
       flex-direction: column;
       box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
@@ -531,39 +234,394 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 1rem;
+      margin-bottom: 0.8rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid #e2e8f0;
     }
 
     .modal-title {
       font-size: 1.1rem;
       font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .close-btn {
+      background: transparent;
+      border: none;
+      font-size: 1.5rem;
+      color: #94a3b8;
+      cursor: pointer;
+      padding: 0.2rem;
+      line-height: 1;
     }
 
     .modal-body {
       overflow-y: auto;
       flex: 1;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.6rem;
       padding: 0.5rem 0;
     }
 
-    .modal-item {
-      background: #f1f5f9;
-      padding: 0.4rem 0.8rem;
-      border-radius: 0.8rem;
-      font-size: 0.9rem;
-      font-weight: 500;
-      color: var(--text-main);
-    }
-
     .modal-footer {
-      margin-top: 1rem;
-      padding-top: 1rem;
+      margin-top: 0.8rem;
+      padding-top: 0.8rem;
       border-top: 1px solid #e2e8f0;
       font-size: 0.85rem;
       color: #64748b;
       text-align: right;
+    }
+
+    /* ================= 設定面板 (精簡版) ================= */
+    .settings-panel {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(20px);
+      border-radius: 1.8rem 1.8rem 0 0;
+      padding: 1.2rem 1.2rem 1.5rem;
+      box-shadow: 0 -10px 40px -10px rgba(0,0,0,0.15);
+      transform: translateY(100%);
+      transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      z-index: 100;
+      max-height: 85vh;
+      overflow-y: auto;
+    }
+
+    .settings-panel.active {
+      transform: translateY(0);
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .panel-title {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .setting-group {
+      margin-bottom: 1rem;
+    }
+
+    .setting-label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #64748b;
+      margin-bottom: 0.4rem;
+      letter-spacing: 0.03em;
+    }
+
+    /* 名單切換分頁 */
+    .class-tabs {
+      display: flex;
+      background: #f1f5f9;
+      border-radius: 0.9rem;
+      padding: 0.25rem;
+      gap: 0.2rem;
+      flex-wrap: wrap;
+    }
+
+    .class-tab {
+      flex: 1;
+      min-width: 52px;
+      border: none;
+      background: transparent;
+      padding: 0.45rem 0.1rem;
+      border-radius: 0.7rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #64748b;
+      cursor: pointer;
+    }
+
+    .class-tab.active {
+      background: white;
+      color: var(--text-main);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+      font-weight: 700;
+    }
+
+    /* 一行：模式 + 人數 (固定合適寬度，不隨螢幕拉長) */
+    .inline-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 0.8rem;
+      flex-wrap: nowrap;
+    }
+
+    .segmented-control {
+      display: flex;
+      background: #f1f5f9;
+      border-radius: 0.8rem;
+      padding: 0.2rem;
+      flex: 0 0 auto; /* 關鍵：不自動伸展，保持內容寬度 */
+      width: fit-content;
+    }
+
+    .segmented-control button {
+      border: none;
+      background: transparent;
+      padding: 0.45rem 0.9rem;
+      border-radius: 0.6rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #64748b;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .segmented-control button.active {
+      background: white;
+      color: var(--text-main);
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }
+
+    /* 人數選擇器 (精簡) */
+    .number-picker {
+      display: flex;
+      align-items: center;
+      background: #f1f5f9;
+      border-radius: 0.8rem;
+      flex: 0 0 auto;
+      width: fit-content;
+    }
+
+    .number-picker button {
+      background: transparent;
+      border: none;
+      width: 2rem;
+      height: 2rem;
+      font-size: 1.2rem;
+      color: var(--text-main);
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    .number-picker input {
+      width: 2.2rem;
+      border: none;
+      background: transparent;
+      text-align: center;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-main);
+      outline: none;
+      -moz-appearance: textfield;
+    }
+
+    .number-picker input::-webkit-outer-spin-button,
+    .number-picker input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    /* 一行四個工具按鈕 */
+    .tool-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.4rem;
+    }
+
+    .btn-outline {
+      background: white;
+      border: 1px solid #cbd5e1;
+      border-radius: 0.8rem;
+      padding: 0.55rem 0.1rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-main);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.15rem;
+      text-align: center;
+      line-height: 1.2;
+    }
+
+    .btn-outline:active {
+      background: #f8fafc;
+      transform: scale(0.97);
+    }
+
+    .btn-outline.danger {
+      color: var(--danger);
+      border-color: #fca5a5;
+      background: #fef2f2;
+    }
+
+    /* 自訂名單按鈕 (獨立開啟小窗) */
+    .edit-custom-btn {
+      width: 100%;
+      margin-top: 0.5rem;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+      border-radius: 0.8rem;
+      padding: 0.6rem;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+    }
+
+    .edit-custom-btn:active {
+      background: #dbeafe;
+    }
+
+    .custom-textarea {
+      width: 100%;
+      height: 200px;
+      padding: 0.8rem;
+      border-radius: 0.8rem;
+      border: 1px solid #cbd5e1;
+      font-size: 0.95rem;
+      font-family: inherit;
+      line-height: 1.5;
+      resize: vertical;
+      outline: none;
+      background: #f8fafc;
+    }
+
+    .custom-textarea:focus {
+      border-color: #3b82f6;
+      background: white;
+    }
+
+    .save-btn {
+      width: 100%;
+      margin-top: 0.8rem;
+      background: #3b82f6;
+      color: white;
+      border: none;
+      border-radius: 0.8rem;
+      padding: 0.75rem;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* ================= 抽籤池管理 (直立名單) ================= */
+    .pool-vertical-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+
+    .pool-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 0.6rem;
+      border-radius: 0.8rem;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      transition: 0.15s;
+    }
+
+    .pool-row.blocked {
+      background: #fef2f2;
+      border-color: #fecaca;
+      opacity: 0.75;
+    }
+
+    .pool-row.boosted {
+      background: #fffbeb;
+      border-color: #fde68a;
+    }
+
+    .pool-checkbox {
+      width: 1.15rem;
+      height: 1.15rem;
+      accent-color: #3b82f6;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .pool-name {
+      flex: 1;
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: var(--text-main);
+      word-break: break-all;
+    }
+
+    .pool-row.blocked .pool-name {
+      text-decoration: line-through;
+      color: #9ca3af;
+    }
+
+    .pool-tag {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 0.15rem 0.45rem;
+      border-radius: 0.4rem;
+      white-space: nowrap;
+    }
+
+    .pool-tag.block-tag {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+
+    .pool-tag.boost-tag {
+      background: #fef3c7;
+      color: #b45309;
+    }
+
+    .modal-action-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      margin-bottom: 0.6rem;
+    }
+
+    .action-btn-block {
+      background: #fee2e2;
+      color: #b91c1c;
+      border: 1px solid #fca5a5;
+      border-radius: 0.7rem;
+      padding: 0.55rem;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .action-btn-boost {
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #fcd34d;
+      border-radius: 0.7rem;
+      padding: 0.55rem;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .action-btn-normal {
+      background: #e2e8f0;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      border-radius: 0.7rem;
+      padding: 0.55rem;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      grid-column: span 2;
     }
   </style>
 </head>
@@ -571,10 +629,9 @@
 
   <!-- ================= 主介面 ================= -->
   <div class="main-container" id="mainContainer">
-    <!-- 頂部 -->
     <div class="top-bar">
       <div class="title">
-        <span>🎲</span> 抽籤系統
+        <span>🎲</span> 機會命運天選系統
       </div>
       <div class="top-actions">
         <button class="draw-btn-top" id="startDrawBtn">
@@ -586,7 +643,6 @@
       </div>
     </div>
 
-    <!-- 中央顯示區 -->
     <div class="display-area" id="displayArea">
       <div class="hint-text" id="hintText">準備好了嗎？點擊上方按鈕開始</div>
       <div class="names-wrapper" id="namesWrapper"></div>
@@ -596,7 +652,7 @@
   <!-- ================= 設定面板背景 ================= -->
   <div class="overlay" id="settingsOverlay"></div>
 
-  <!-- ================= 設定面板 ================= -->
+  <!-- ================= 設定面板 (精簡版) ================= -->
   <div class="settings-panel" id="settingsPanel">
     <div class="panel-header">
       <div class="panel-title">⚙️ 參數設定</div>
@@ -613,56 +669,84 @@
         <button type="button" class="class-tab" data-class="grade56">五六年級</button>
         <button type="button" class="class-tab active" data-class="custom">自訂名單</button>
       </div>
+      <!-- 自訂名單小窗按鈕 -->
+      <button type="button" class="edit-custom-btn" id="openCustomEditorBtn">
+        ✏️ 編輯自訂名單（手寫輸入 / 保存）
+      </button>
+    </div>
 
-      <!-- 自訂名單編輯區 -->
-      <div class="custom-editor active" id="customEditor">
-        <textarea class="custom-textarea" id="customTextarea" placeholder="請在此輸入名字，一行一個名字...&#10;例如：&#10;張三&#10;李四"></textarea>
-        <button class="save-btn" id="saveCustomBtn">💾 儲存自訂名單</button>
+    <!-- 一行：模式 + 人數 -->
+    <div class="setting-group">
+      <label class="setting-label">抽籤模式 & 每次抽取人數</label>
+      <div class="inline-row">
+        <div class="segmented-control" id="modeControl">
+          <button type="button" data-mode="repeat">🔁 重複</button>
+          <button type="button" class="active" data-mode="norepeat">🚫 不重複</button>
+        </div>
+        <div class="number-picker">
+          <button type="button" id="decreaseBtn">−</button>
+          <input type="number" id="drawCountInput" min="1" value="1" step="1">
+          <button type="button" id="increaseBtn">+</button>
+        </div>
       </div>
     </div>
 
-    <!-- 模式 -->
-    <div class="setting-group">
-      <label class="setting-label">抽籤模式</label>
-      <div class="segmented-control" id="modeControl">
-        <button type="button" data-mode="repeat">🔁 重複抽</button>
-        <!-- 預設改為不重複抽 -->
-        <button type="button" class="active" data-mode="norepeat">🚫 不重複抽</button>
-      </div>
-    </div>
-
-    <!-- 人數 -->
-    <div class="setting-group">
-      <label class="setting-label">每次抽取人數</label>
-      <div class="number-picker">
-        <button type="button" id="decreaseBtn">−</button>
-        <input type="number" id="drawCountInput" min="1" value="1" step="1">
-        <button type="button" id="increaseBtn">+</button>
-      </div>
-    </div>
-
-    <!-- 工具 -->
-    <div class="setting-group">
-      <label class="setting-label">名單與工具</label>
-      <div class="tool-grid">
-        <button class="btn-outline wide" id="viewPoolBtn">🔍 查看目前抽籤池</button>
-        <button class="btn-outline" id="exportBtn">📤 匯出名單</button>
-        <button class="btn-outline" id="importBtn">📥 匯入名單</button>
-        <button class="btn-outline wide" id="resetPoolBtn" style="color: #ef4444; border-color: #fca5a5;">🔄 重置抽籤池</button>
+    <!-- 一行四個工具按鈕 -->
+    <div class="setting-group" style="margin-bottom: 0;">
+      <label class="setting-label">抽籤池與名單工具</label>
+      <div class="tool-row">
+        <button class="btn-outline" id="viewPoolBtn">
+          <span>📋</span><span>管理池</span>
+        </button>
+        <button class="btn-outline" id="exportBtn">
+          <span>📤</span><span>匯出</span>
+        </button>
+        <button class="btn-outline" id="importBtn">
+          <span>📥</span><span>匯入</span>
+        </button>
+        <button class="btn-outline danger" id="resetPoolBtn">
+          <span>🔄</span><span>重置</span>
+        </button>
       </div>
     </div>
     
     <input type="file" id="fileInput" accept=".json,application/json" style="display: none;">
   </div>
 
-  <!-- ================= 查看名單彈窗 ================= -->
+  <!-- ================= 自訂名單編輯彈窗 ================= -->
+  <div class="modal-overlay" id="customModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div class="modal-title">✏️ 編輯自訂名單</div>
+        <button class="close-btn" id="closeCustomModalBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:0.8rem; color:#64748b; margin-bottom:0.5rem;">一行輸入一個名字，儲存後會套用至「自訂名單」。</p>
+        <textarea class="custom-textarea" id="customTextarea" placeholder="請在此輸入名字，一行一個名字...&#10;例如：&#10;張三&#10;李四"></textarea>
+      </div>
+      <div>
+        <button class="save-btn" id="saveCustomBtn">💾 儲存並套用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 抽籤池管理彈窗 ================= -->
   <div class="modal-overlay" id="poolModal">
     <div class="modal-content">
       <div class="modal-header">
-        <div class="modal-title" id="modalTitle">📋 抽籤池名單</div>
+        <div class="modal-title" id="modalTitle">📋 抽籤池管理</div>
         <button class="close-btn" id="closeModalBtn">✕</button>
       </div>
-      <div class="modal-body" id="modalListContainer"></div>
+      
+      <div class="modal-action-row">
+        <button type="button" class="action-btn-block" id="batchBlockBtn">🚫 屏蔽已選取</button>
+        <button type="button" class="action-btn-boost" id="batchBoostBtn">⭐ 加強已選取</button>
+        <button type="button" class="action-btn-normal" id="batchNormalBtn">↩️ 恢復正常</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="pool-vertical-list" id="poolVerticalList"></div>
+      </div>
       <div class="modal-footer" id="modalFooter"></div>
     </div>
   </div>
@@ -674,28 +758,10 @@
       // ================================================================
       const studentData = {
         grade1: [
-  "赵婧瑄",
-  "徐心怡",
-  "李梓华",
-  "陈其昊",
-  "杨之南",
-  "黄锦沛",
-  "潘悦桐",
-  "李韵煊",
-  "郭奕承",
-  "郑佳琦",
-  "冯成熹",
-  "梁允垚",
-  "薛可楠",
-  "何芯予",
-  "莫施晴",
-  "王子量",
-  "胡浠文",
-  "黎诗晴",
-  "谢一瑜",
-  "孙睿君",
-  "王燊明"
-], 
+          "赵婧瑄", "徐心怡", "李梓华", "陈其昊", "杨之南", "黄锦沛", "潘悦桐", 
+          "李韵煊", "郭奕承", "郑佳琦", "冯成熹", "梁允垚", "薛可楠", "何芯予", 
+          "莫施晴", "王子量", "胡浠文", "黎诗晴", "谢一瑜", "孙睿君", "王燊明"
+        ], 
         grade2: [
           "陈思潼", "何彦祺", "黄颢", "梁城伟", "廖筱柠", "刘馨霏", "覃驰然", 
           "张华生", "郑芷汝", "邹文博", "刘梓菡", "叶昕昕", "陈博洋", "潘诺妍", 
@@ -716,7 +782,7 @@
           "符泓宇", "陈彦羽", "徐雅岚", "韦德林", "张锐谦", "韦雨星", "陈俊熹", 
           "杜国业", "蔡元皓", "黄思涵", "王安荞", "陈语丰", "陈梓渝", "卢嘉熙", "钟韵铃"
         ],
-        custom: [] // 自訂名單
+        custom: []
       };
 
       // 從本地儲存載入自訂名單
@@ -724,13 +790,28 @@
       if (savedCustom) {
         try {
           studentData.custom = JSON.parse(savedCustom);
-        } catch (e) {
-          console.error('本地名單解析失敗');
+        } catch (e) {}
+      }
+
+      // ---------------- 權重與屏蔽狀態 ----------------
+      let poolSettings = {};
+      try {
+        const savedPoolSettings = localStorage.getItem('poolWeightSettings');
+        if (savedPoolSettings) poolSettings = JSON.parse(savedPoolSettings);
+      } catch (e) {}
+
+      function getCurrentSettings() {
+        if (!poolSettings[currentClass]) {
+          poolSettings[currentClass] = { blocked: [], boosted: [] };
         }
+        return poolSettings[currentClass];
+      }
+
+      function savePoolSettings() {
+        localStorage.setItem('poolWeightSettings', JSON.stringify(poolSettings));
       }
 
       // ---------------- 狀態 ----------------
-      // 預設模式改為「不重複抽」
       let currentMode = 'norepeat'; 
       let currentClass = 'custom'; 
       let studentList = [];        
@@ -738,60 +819,81 @@
       let totalStudents = 0;
       let isDrawing = false;      
 
-      // DOM 元素 - 主介面
+      // DOM 元素
       const displayArea = document.getElementById('displayArea');
       const hintText = document.getElementById('hintText');
       const namesWrapper = document.getElementById('namesWrapper');
       const startDrawBtn = document.getElementById('startDrawBtn');
       const openSettingsBtn = document.getElementById('openSettingsBtn');
 
-      // DOM 元素 - 設定面板
       const settingsOverlay = document.getElementById('settingsOverlay');
       const settingsPanel = document.getElementById('settingsPanel');
       const closeSettingsBtn = document.getElementById('closeSettingsBtn');
       const classTabs = document.getElementById('classTabs');
-      const customEditor = document.getElementById('customEditor');
+      const openCustomEditorBtn = document.getElementById('openCustomEditorBtn');
+      
+      const customModal = document.getElementById('customModal');
+      const closeCustomModalBtn = document.getElementById('closeCustomModalBtn');
       const customTextarea = document.getElementById('customTextarea');
       const saveCustomBtn = document.getElementById('saveCustomBtn');
+
       const modeControl = document.getElementById('modeControl');
       const drawCountInput = document.getElementById('drawCountInput');
       const decreaseBtn = document.getElementById('decreaseBtn');
       const increaseBtn = document.getElementById('increaseBtn');
+      
       const viewPoolBtn = document.getElementById('viewPoolBtn');
       const exportBtn = document.getElementById('exportBtn');
       const importBtn = document.getElementById('importBtn');
       const resetPoolBtn = document.getElementById('resetPoolBtn');
       const fileInput = document.getElementById('fileInput');
 
-      // DOM 元素 - 查看名單彈窗
       const poolModal = document.getElementById('poolModal');
       const closeModalBtn = document.getElementById('closeModalBtn');
       const modalTitle = document.getElementById('modalTitle');
-      const modalListContainer = document.getElementById('modalListContainer');
+      const poolVerticalList = document.getElementById('poolVerticalList');
       const modalFooter = document.getElementById('modalFooter');
+      const batchBlockBtn = document.getElementById('batchBlockBtn');
+      const batchBoostBtn = document.getElementById('batchBoostBtn');
+      const batchNormalBtn = document.getElementById('batchNormalBtn');
 
       // ---------------- 工具函數 ----------------
-      function getRandomSample(arr, n) {
-        if (n >= arr.length) {
-          const copy = [...arr];
-          for (let i = copy.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [copy[i], copy[j]] = [copy[j], copy[i]];
+      function getEffectivePool() {
+        const settings = getCurrentSettings();
+        const blockedSet = new Set(settings.blocked);
+        const boostedSet = new Set(settings.boosted);
+        
+        const baseList = currentMode === 'repeat' ? studentList : availablePool;
+        const candidates = baseList.filter(name => !blockedSet.has(name));
+        
+        const weightedPool = [];
+        candidates.forEach(name => {
+          const weight = boostedSet.has(name) ? 2 : 1;
+          for (let w = 0; w < weight; w++) {
+            weightedPool.push(name);
           }
-          return copy;
+        });
+        
+        return { candidates, weightedPool, blockedSet, boostedSet };
+      }
+
+      function drawWeightedUnique(weightedPool, n) {
+        const pool = [...weightedPool];
+        const selected = [];
+        while (selected.length < n && pool.length > 0) {
+          const idx = Math.floor(Math.random() * pool.length);
+          const picked = pool[idx];
+          selected.push(picked);
+          for (let i = pool.length - 1; i >= 0; i--) {
+            if (pool[i] === picked) pool.splice(i, 1);
+          }
         }
-        const copy = [...arr];
-        const result = [];
-        for (let i = 0; i < n; i++) {
-          const randomIndex = i + Math.floor(Math.random() * (copy.length - i));
-          [copy[i], copy[randomIndex]] = [copy[randomIndex], copy[i]];
-          result.push(copy[i]);
-        }
-        return result;
+        return selected;
       }
 
       function updateSettingsUI() {
-        const maxAvailable = currentMode === 'repeat' ? totalStudents : availablePool.length;
+        const { candidates } = getEffectivePool();
+        const maxAvailable = candidates.length;
         drawCountInput.max = maxAvailable || 1;
         let val = parseInt(drawCountInput.value, 10);
         if (isNaN(val) || val < 1) val = 1;
@@ -807,13 +909,6 @@
             btn.classList.remove('active');
           }
         });
-
-        if (currentClass === 'custom') {
-          customEditor.classList.add('active');
-          customTextarea.value = studentData.custom.join('\n');
-        } else {
-          customEditor.classList.remove('active');
-        }
       }
 
       function loadClassList(className) {
@@ -829,12 +924,11 @@
         
         namesWrapper.innerHTML = '';
         namesWrapper.style.gridTemplateColumns = '';
-        namesWrapper.style.gridTemplateRows = '';
         hintText.style.display = 'block';
         startDrawBtn.disabled = totalStudents === 0;
         
         if (totalStudents === 0) {
-          hintText.textContent = '此名單為空，請至設定匯入或輸入名字';
+          hintText.textContent = '此名單為空，請至設定編輯或匯入';
         } else {
           hintText.textContent = '準備好了嗎？點擊上方按鈕開始';
         }
@@ -848,15 +942,21 @@
           return;
         }
 
-        const maxAvailable = currentMode === 'repeat' ? totalStudents : availablePool.length;
-        if (maxAvailable === 0) {
-          alert('所有學生都已被抽過！請點擊重置。');
+        const { candidates, weightedPool, blockedSet } = getEffectivePool();
+        if (candidates.length === 0) {
+          if (blockedSet.size === totalStudents) {
+            alert('所有學生都已被屏蔽！請至「管理池」取消屏蔽。');
+          } else if (currentMode === 'norepeat' && availablePool.length === 0) {
+            alert('所有學生都已被抽過！請點擊重置。');
+          } else {
+            alert('目前沒有可抽取的學生（可能全被屏蔽或已抽完）。');
+          }
           return;
         }
 
         let drawCount = parseInt(drawCountInput.value, 10);
         if (isNaN(drawCount) || drawCount < 1) drawCount = 1;
-        if (drawCount > maxAvailable) drawCount = maxAvailable;
+        if (drawCount > candidates.length) drawCount = candidates.length;
 
         isDrawing = true;
         startDrawBtn.disabled = true;
@@ -864,17 +964,14 @@
         hintText.style.display = 'none';
         displayArea.classList.add('is-drawing');
 
-        let finalSelected = [];
-        if (currentMode === 'repeat') {
-          finalSelected = getRandomSample(studentList, drawCount);
-        } else {
-          finalSelected = getRandomSample(availablePool, drawCount);
+        const finalSelected = drawWeightedUnique(weightedPool, drawCount);
+
+        if (currentMode === 'norepeat') {
           const selectedSet = new Set(finalSelected);
           availablePool = availablePool.filter(name => !selectedSet.has(name));
         }
 
-        const animationPool = studentList.length > 0 ? studentList : ['無人'];
-
+        const animationPool = candidates.length > 0 ? candidates : ['無人'];
         namesWrapper.innerHTML = '';
         
         const numColumns = Math.ceil(drawCount / 5);
@@ -895,7 +992,6 @@
         
         const duration = 5000; 
         const startTime = performance.now();
-        let animationFrameId;
 
         function animate(currentTime) {
           const elapsed = currentTime - startTime;
@@ -911,8 +1007,7 @@
                 span.textContent = randomName;
               });
             }
-            
-            animationFrameId = requestAnimationFrame(animate);
+            requestAnimationFrame(animate);
           } else {
             displayArea.classList.remove('is-drawing');
             textSpans.forEach((span, index) => {
@@ -932,7 +1027,6 @@
         requestAnimationFrame(animate);
       }
 
-      // 為最後結果添加彈跳動畫
       const styleSheet = document.createElement("style");
       styleSheet.innerText = `
         @keyframes popIn {
@@ -943,7 +1037,16 @@
       `;
       document.head.appendChild(styleSheet);
 
-      // ---------------- 儲存自訂名單 ----------------
+      // ---------------- 自訂名單編輯小窗 ----------------
+      openCustomEditorBtn.addEventListener('click', () => {
+        customTextarea.value = studentData.custom.join('\n');
+        customModal.classList.add('active');
+      });
+
+      closeCustomModalBtn.addEventListener('click', () => {
+        customModal.classList.remove('active');
+      });
+
       saveCustomBtn.addEventListener('click', () => {
         const rawText = customTextarea.value;
         const newList = rawText.split('\n')
@@ -958,14 +1061,11 @@
         studentData.custom = newList;
         localStorage.setItem('customStudentList', JSON.stringify(newList));
 
-        // 重新載入自訂名單，並維持在不重複模式
-        loadClassList('custom');
-        
-        // 確保模式按鈕 UI 一致
-        if (currentMode === 'norepeat') {
-          availablePool = [...studentList];
+        if (currentClass === 'custom') {
+          loadClassList('custom');
         }
-
+        
+        customModal.classList.remove('active');
         alert(`✅ 已成功儲存 ${newList.length} 個名字！`);
       });
 
@@ -987,7 +1087,6 @@
         if (!btn) return;
         const targetClass = btn.dataset.class;
         if (targetClass === currentClass) return;
-        
         loadClassList(targetClass);
       });
 
@@ -1009,7 +1108,6 @@
         
         namesWrapper.innerHTML = '';
         namesWrapper.style.gridTemplateColumns = '';
-        namesWrapper.style.gridTemplateRows = '';
         hintText.style.display = 'block';
         startDrawBtn.innerHTML = '<span>✨</span> 開始抽籤';
         
@@ -1026,7 +1124,8 @@
 
       increaseBtn.addEventListener('click', () => {
         let val = parseInt(drawCountInput.value, 10);
-        const max = currentMode === 'repeat' ? totalStudents : availablePool.length;
+        const { candidates } = getEffectivePool();
+        const max = candidates.length;
         if (isNaN(val)) val = 1;
         if (val < max) val++;
         drawCountInput.value = val;
@@ -1034,36 +1133,144 @@
 
       drawCountInput.addEventListener('change', updateSettingsUI);
 
-      // ---------------- 查看名單 ----------------
-      viewPoolBtn.addEventListener('click', () => {
-        let listToShow = [];
-        if (currentMode === 'repeat') {
-          listToShow = studentList;
-          modalTitle.textContent = '📋 完整名單 (重複抽)';
-          modalFooter.textContent = `共 ${listToShow.length} 人，每次皆從此名單隨機選取。`;
-        } else {
-          listToShow = availablePool;
-          modalTitle.textContent = '📋 剩餘可抽名單 (不重複抽)';
-          modalFooter.textContent = `剩餘 ${listToShow.length} 人，已被抽出的學生不會出現。`;
+      // ---------------- 抽籤池管理彈窗 ----------------
+      function renderPoolModal() {
+        const settings = getCurrentSettings();
+        const blockedSet = new Set(settings.blocked);
+        const boostedSet = new Set(settings.boosted);
+
+        const baseList = currentMode === 'repeat' ? studentList : availablePool;
+        
+        modalTitle.textContent = currentMode === 'repeat' 
+          ? '📋 完整名單管理（重複抽）' 
+          : '📋 剩餘可抽名單管理（不重複抽）';
+
+        poolVerticalList.innerHTML = '';
+        if (baseList.length === 0) {
+          poolVerticalList.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:1rem;">目前無名單資料</div>';
+          modalFooter.textContent = '';
+          return;
         }
 
-        modalListContainer.innerHTML = '';
-        if (listToShow.length === 0) {
-          modalListContainer.innerHTML = '<div style="color:#94a3b8;font-style:italic;">暫無學生</div>';
-        } else {
-          listToShow.forEach(name => {
-            const item = document.createElement('div');
-            item.className = 'modal-item';
-            item.textContent = name;
-            modalListContainer.appendChild(item);
-          });
-        }
+        baseList.forEach(name => {
+          const isBlocked = blockedSet.has(name);
+          const isBoosted = boostedSet.has(name);
+
+          const row = document.createElement('div');
+          row.className = 'pool-row' + (isBlocked ? ' blocked' : '') + (isBoosted ? ' boosted' : '');
+          
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.className = 'pool-checkbox';
+          checkbox.dataset.name = name;
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'pool-name';
+          nameSpan.textContent = name;
+
+          row.appendChild(checkbox);
+          row.appendChild(nameSpan);
+
+          if (isBlocked) {
+            const tag = document.createElement('span');
+            tag.className = 'pool-tag block-tag';
+            tag.textContent = '🚫 屏蔽';
+            row.appendChild(tag);
+          } else if (isBoosted) {
+            const tag = document.createElement('span');
+            tag.className = 'pool-tag boost-tag';
+            tag.textContent = '⭐ 加倍';
+            row.appendChild(tag);
+          }
+
+          poolVerticalList.appendChild(row);
+        });
+
+        const activeCount = baseList.filter(n => !blockedSet.has(n)).length;
+        const boostCount = baseList.filter(n => boostedSet.has(n) && !blockedSet.has(n)).length;
+        modalFooter.textContent = `名單共 ${baseList.length} 人，可抽 ${activeCount} 人（其中 ${boostCount} 人機率加倍）`;
+      }
+
+      function getSelectedNames() {
+        const checkboxes = poolVerticalList.querySelectorAll('.pool-checkbox:checked');
+        return Array.from(checkboxes).map(cb => cb.dataset.name);
+      }
+
+      viewPoolBtn.addEventListener('click', () => {
+        renderPoolModal();
         poolModal.classList.add('active');
       });
 
       closeModalBtn.addEventListener('click', () => poolModal.classList.remove('active'));
       poolModal.addEventListener('click', (e) => {
         if (e.target === poolModal) poolModal.classList.remove('active');
+      });
+
+      batchBlockBtn.addEventListener('click', () => {
+        const selected = getSelectedNames();
+        if (selected.length === 0) {
+          alert('請先勾選要屏蔽的學生！');
+          return;
+        }
+        const settings = getCurrentSettings();
+        const blockedSet = new Set(settings.blocked);
+        const boostedSet = new Set(settings.boosted);
+
+        selected.forEach(name => {
+          blockedSet.add(name);
+          boostedSet.delete(name);
+        });
+
+        settings.blocked = Array.from(blockedSet);
+        settings.boosted = Array.from(boostedSet);
+        savePoolSettings();
+        renderPoolModal();
+        updateSettingsUI();
+      });
+
+      batchBoostBtn.addEventListener('click', () => {
+        const selected = getSelectedNames();
+        if (selected.length === 0) {
+          alert('請先勾選要加強機率的學生！');
+          return;
+        }
+        const settings = getCurrentSettings();
+        const blockedSet = new Set(settings.blocked);
+        const boostedSet = new Set(settings.boosted);
+
+        selected.forEach(name => {
+          if (!blockedSet.has(name)) {
+            boostedSet.add(name);
+          }
+        });
+
+        settings.blocked = Array.from(blockedSet);
+        settings.boosted = Array.from(boostedSet);
+        savePoolSettings();
+        renderPoolModal();
+        updateSettingsUI();
+      });
+
+      batchNormalBtn.addEventListener('click', () => {
+        const selected = getSelectedNames();
+        if (selected.length === 0) {
+          alert('請先勾選要恢復正常的學生！');
+          return;
+        }
+        const settings = getCurrentSettings();
+        const blockedSet = new Set(settings.blocked);
+        const boostedSet = new Set(settings.boosted);
+
+        selected.forEach(name => {
+          blockedSet.delete(name);
+          boostedSet.delete(name);
+        });
+
+        settings.blocked = Array.from(blockedSet);
+        settings.boosted = Array.from(boostedSet);
+        savePoolSettings();
+        renderPoolModal();
+        updateSettingsUI();
       });
 
       // ---------------- 重置 ----------------
@@ -1073,13 +1280,10 @@
         }
         namesWrapper.innerHTML = '';
         namesWrapper.style.gridTemplateColumns = '';
-        namesWrapper.style.gridTemplateRows = '';
         hintText.style.display = 'block';
         startDrawBtn.innerHTML = '<span>✨</span> 開始抽籤';
         updateSettingsUI();
-        if(settingsPanel.classList.contains('active')){
-           alert('抽籤池已重置！');
-        }
+        alert('抽籤池已重置！');
       });
 
       // ---------------- 匯入匯出 ----------------
@@ -1146,8 +1350,6 @@
       settingsOverlay.addEventListener('click', closeSettings);
       startDrawBtn.addEventListener('click', handleDraw);
 
-      // 啟動初始化
-      // 因為 currentMode 預設為 'norepeat'，這裡直接載入
       loadClassList('custom');
     })();
   </script>
